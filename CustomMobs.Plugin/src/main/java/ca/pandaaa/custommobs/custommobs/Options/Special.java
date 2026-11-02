@@ -149,6 +149,9 @@ public class Special extends CustomMobOption {
      */
     private static final String REPLACE_NATURAL = "special.replace-natural";
     private double replaceNaturalPercentage;
+    /** Askety: natural replacement only this many blocks or more from the world-border centre (0 = everywhere). */
+    private static final String MIN_SPAWN_DISTANCE = "special.min-spawn-distance";
+    private double minSpawnDistance;
 
     /**
      * Adds a boss bar, similar to the one shown when fighting the ender dragon or
@@ -193,6 +196,7 @@ public class Special extends CustomMobOption {
         this.size = getOption(SIZE, Double.class, 1.0);
         this.naturalDrops = getOption(NATURAL_DROPS, Boolean.class, true);
         this.replaceNaturalPercentage = getOption(REPLACE_NATURAL, Double.class, 0.0);
+        this.minSpawnDistance = getOption(MIN_SPAWN_DISTANCE, Double.class, 0.0);
         this.bossBar = getOption(BOSS_BAR_STYLE, BarStyle.class);
         this.bossBarColor = getOption(BOSS_BAR_COLOR, BarColor.class, BarColor.PINK);
         this.rideable = getOption(RIDEABLE, Boolean.class, false);
@@ -493,6 +497,10 @@ public class Special extends CustomMobOption {
 
     public boolean getNaturalDrops() {
         return naturalDrops;
+    }
+
+    public double getMinSpawnDistance() {
+        return minSpawnDistance;
     }
 
     public double getReplaceNaturalPercentage() {

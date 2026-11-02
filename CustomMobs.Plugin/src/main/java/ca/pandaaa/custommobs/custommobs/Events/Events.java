@@ -476,6 +476,10 @@ public class Events implements Listener {
                 continue;
             if (customMob.getCustomMobOption("Special") != null
                     && ((Special) customMob.getCustomMobOption("Special")).getReplaceNaturalPercentage() != 0.0) {
+                Location centre = world.getWorldBorder().getCenter();
+                if (!SpawnRules.farEnough(event.getLocation().getX(), event.getLocation().getZ(), centre.getX(), centre.getZ(),
+                        ((Special) customMob.getCustomMobOption("Special")).getMinSpawnDistance()))
+                    continue;
                 double percentage = ((Special) customMob.getCustomMobOption("Special")).getReplaceNaturalPercentage();
                 customMobReplacePercentages.put(customMob, percentage);
                 totalPercentage += percentage;

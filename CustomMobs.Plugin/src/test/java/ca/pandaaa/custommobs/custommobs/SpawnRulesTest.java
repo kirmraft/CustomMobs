@@ -18,6 +18,14 @@ class SpawnRulesTest {
     }
 
     @Test
+    void minSpawnDistanceIsARingAroundTheCentre() {
+        assertTrue(SpawnRules.farEnough(5, 5, 0, 0, 0));
+        assertFalse(SpawnRules.farEnough(1000, 1000, 0.5, 0.5, 1500));
+        assertTrue(SpawnRules.farEnough(1500.5, 0.5, 0.5, 0.5, 1500));
+        assertTrue(SpawnRules.farEnough(-1200, -1200, 0, 0, 1500));
+    }
+
+    @Test
     void farmableAndArtificialReasonsAreExplicitlyExcluded() {
         // Any spawner plugin (RoseStacker stacked spawners included) spawns with SPAWNER: the reason is enough.
         for (SpawnReason reason : EnumSet.of(SpawnReason.SPAWNER, SpawnReason.TRIAL_SPAWNER, SpawnReason.SPAWNER_EGG,

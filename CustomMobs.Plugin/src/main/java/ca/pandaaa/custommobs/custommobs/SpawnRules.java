@@ -19,4 +19,10 @@ public final class SpawnRules {
     public static boolean replaceable(SpawnReason reason) {
         return REPLACEABLE.contains(reason);
     }
+
+    /** Askety 02-11: min-spawn-distance keeps a CustomMob out of the ring around the world-border centre (0 = anywhere). */
+    public static boolean farEnough(double x, double z, double centreX, double centreZ, double minDistance) {
+        double dx = x - centreX, dz = z - centreZ;
+        return dx * dx + dz * dz >= minDistance * minDistance;
+    }
 }
