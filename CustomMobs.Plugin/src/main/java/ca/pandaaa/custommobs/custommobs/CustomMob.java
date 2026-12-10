@@ -140,6 +140,10 @@ public class CustomMob implements Listener {
         for(PotionEffect potionEffect : potionEffects) {
             potionEffect.apply((LivingEntity) customMob);
         }
+
+        ZonePilot pilot = CustomMobs.getPlugin().getZonePilot();
+        if(pilot != null)
+            pilot.decorate(customMob, container.get(NamespacedKeys.KEY_NAME, PersistentDataType.STRING));
     }
 
     private void announce(Entity customMob) {
@@ -418,10 +422,12 @@ public class CustomMob implements Listener {
 
                 List<Entity> impactEntities = entity.getNearbyEntities(1D, 1D, 1D);
                 if(impactEntities.stream().anyMatch(e -> e instanceof Player)) {
-                    customMobCustomEffects.values().stream()
+                    effectsFor(entity).stream()
                             .filter(effect -> CustomEffectType.ON_IMPACT.equals(effect.getCustomEffectType()))
                             .filter(CustomMobCustomEffect::isEnabled)
                             .forEach(effect ->  {
+                                if(!CustomMobs.getPlugin().getZonePilot().allowPackEffect(entity))
+                                    return;
                                 List<Player> affectedPlayers = effect.triggerCustomEffect(entity);
                                 if(affectedPlayers != null && !affectedPlayers.isEmpty()) {
                                     affectedPlayers.forEach(effect::trySendCustomEffectMessage);
@@ -434,11 +440,13 @@ public class CustomMob implements Listener {
                 if(nextCooldownOccurences.get(entityId).isAfter(LocalDateTime.now()))
                     return;
 
-                List<CustomMobCustomEffect> cooldownCustomEffects = customMobCustomEffects.values().stream()
+                List<CustomMobCustomEffect> cooldownCustomEffects = effectsFor(entity).stream()
                         .filter(effect -> CustomEffectType.COOLDOWN.equals(effect.getCustomEffectType()))
                         .filter(CustomMobCustomEffect::isEnabled)
                         .toList();
                 if(!cooldownCustomEffects.isEmpty()) {
+                    if(!CustomMobs.getPlugin().getZonePilot().allowPackEffect(entity))
+                        return;
                     int randomIndex = new Random().nextInt(cooldownCustomEffects.size());
                     List<Player> affectedPlayers = cooldownCustomEffects.get(randomIndex).triggerCustomEffect(entity);
                     if(affectedPlayers == null) {
@@ -471,6 +479,14 @@ public class CustomMob implements Listener {
     }
 
     /* === Others === */
+
+    /** The custom effects this very entity may use: the zones switch some of them off. */
+    public Collection<CustomMobCustomEffect> effectsFor(Entity entity) {
+        ZonePilot pilot = CustomMobs.getPlugin().getZonePilot();
+        String id = entity.getPersistentDataContainer().get(NamespacedKeys.KEY_NAME, PersistentDataType.STRING);
+        return getCustomMobCustomEffects().stream()
+                .filter(effect -> pilot.keepEffect(entity, id, effect.getClass().getSimpleName())).toList();
+    }
 
     public Collection<CustomMobCustomEffect> getCustomMobCustomEffects() {
         return customMobCustomEffects.values();

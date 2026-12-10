@@ -43,6 +43,7 @@ public class CustomMobs extends JavaPlugin {
     private ConfigurationManager configManager;
     private Manager customMobsManager;
     private RideSystem rideSystem;
+    private ca.pandaaa.custommobs.custommobs.ZonePilot zonePilot;
 
     public API getMobAPI(String customMobName) {
         if (!customMobsManager.getCustomMobNames().contains(customMobName.toLowerCase())) {
@@ -73,6 +74,7 @@ public class CustomMobs extends JavaPlugin {
         }
 
         saveDefaultConfigurations();
+        ca.pandaaa.custommobs.custommobs.ZonePilot.prepareCatalog(this);
         loadAllMobsConfigurations();
 
         configManager = new ConfigurationManager(getConfig(), getCustomEffectConfiguration());
@@ -115,6 +117,7 @@ public class CustomMobs extends JavaPlugin {
 
     public void reloadConfig(CommandSender sender) {
         plugin.reloadConfig();
+        ca.pandaaa.custommobs.custommobs.ZonePilot.prepareCatalog(this);
         loadAllMobsConfigurations();
 
         configManager = new ConfigurationManager(getConfig(), getCustomEffectConfiguration());
@@ -170,12 +173,18 @@ public class CustomMobs extends JavaPlugin {
         return fileConfiguration;
     }
 
+    public ca.pandaaa.custommobs.custommobs.ZonePilot getZonePilot() {
+        return zonePilot;
+    }
+
     private void getCommandsAndListeners() {
         HandlerList.unregisterAll(this);
         PluginCommand command = getCommand("CustomMobs");
         if (command == null)
             return;
 
+        zonePilot = ca.pandaaa.custommobs.custommobs.ZonePilot.load(this);
+        getServer().getPluginManager().registerEvents(zonePilot, this);
         getServer().getPluginManager().registerEvents(new Events(), this);
         getServer().getPluginManager().registerEvents(new ca.pandaaa.custommobs.custommobs.Telemetria(), this);
         ca.pandaaa.custommobs.custommobs.Telemetria.avviaCensimento(this);

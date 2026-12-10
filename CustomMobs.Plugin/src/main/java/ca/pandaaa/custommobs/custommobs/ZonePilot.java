@@ -1,0 +1,601 @@
+package ca.pandaaa.custommobs.custommobs;
+
+import ca.pandaaa.custommobs.CustomMobs;
+import ca.pandaaa.custommobs.custommobs.Events.CustomMobCustomEffectEvent;
+import ca.pandaaa.custommobs.custommobs.Events.CustomMobSpawnEvent;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.Map.Entry;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.logging.Level;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.title.Title;
+import net.kyori.adventure.title.Title.Times;
+import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
+import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.attribute.AttributeModifier.Operation;
+import org.bukkit.block.Block;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.event.world.EntitiesLoadEvent;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.persistence.PersistentDataType;
+
+public final class ZonePilot implements Listener {
+   private static final String FILE = "test-zones.yml";
+   private static final int RADIUS = 36;
+   private static final long TICK_NS = 50000000L;
+   private static final Times TITLE_TIMES = Times.times(Duration.ofMillis(150L), Duration.ofMillis(2500L), Duration.ofMillis(350L));
+   private static final Map<String, String> EFFECTS = Map.ofEntries(
+      Map.entry("scheletro_incendiario", "FireAspect"),
+      Map.entry("ragno_delle_tenebre", "Charge"),
+      Map.entry("mietitore_del_villaggio", "Charge"),
+      Map.entry("zombie_campione", "GravityPull"),
+      Map.entry("matriarca_ragni", "MobSpawner"),
+      Map.entry("re_delle_ossa", "Fireball"),
+      Map.entry("piglin_t4", "Miner"),
+      Map.entry("piglin_bruto_t4", "Charge"),
+      Map.entry("blaze_t4", "Infection"),
+      Map.entry("cubo_magma_t4", "Charge"),
+      Map.entry("hoglin_t5", "Trampoline"),
+      Map.entry("enderman_sussurrante", "Infection"),
+      Map.entry("shulker_t5", "Fireball")
+   );
+   private final CustomMobs plugin;
+   private final boolean enabled;
+   private final boolean ownsNaturalSpawns;
+   private final String risorse;
+   private final String nether;
+   private final String end;
+   private final NamespacedKey tierKey;
+   private final NamespacedKey areaKey;
+   private final NamespacedKey packKey;
+   private final NamespacedKey healthKey;
+   private final Map<ZoneRules.Area, Map<Integer, ZoneRules.Profile>> profiles = new EnumMap<>(ZoneRules.Area.class);
+   private final Map<ZoneRules.Area, Map<EntityType, List<ZoneRules.Choice>>> roster = new EnumMap<>(ZoneRules.Area.class);
+   private final Map<ZoneRules.Area, Map<String, Integer>> tiers = new EnumMap<>(ZoneRules.Area.class);
+   private final Map<Integer, String> escorts = new HashMap<>();
+   private final Map<UUID, Long> nextAttack = new HashMap<>();
+   private final Map<UUID, Long> nextPackEffect = new HashMap<>();
+   private final Map<UUID, Long> nextMiner = new HashMap<>();
+   private final Map<UUID, ZoneRules.Area> shown = new HashMap<>();
+   private final Map<UUID, Long> lastTitle = new HashMap<>();
+
+   private ZonePilot(CustomMobs plugin, YamlConfiguration cfg, boolean invalid) {
+      this.plugin = plugin;
+      this.enabled = cfg.getBoolean("enabled");
+      this.ownsNaturalSpawns = this.enabled || invalid;
+      this.tierKey = new NamespacedKey(plugin, "pilot-tier");
+      this.areaKey = new NamespacedKey(plugin, "pilot-area");
+      this.packKey = new NamespacedKey(plugin, "pilot-pack");
+      this.healthKey = new NamespacedKey(plugin, "pilot-health");
+      this.risorse = cfg.getString("worlds.risorse", "world_askety_risorse");
+      this.nether = cfg.getString("worlds.nether", "world_askety_nether");
+      this.end = cfg.getString("worlds.end", "world_askety_end");
+      if (this.enabled) {
+         if (Set.of(this.risorse, this.nether, this.end).size() != 3) {
+            throw new IllegalArgumentException("Pilot worlds must be distinct");
+         } else {
+            for (ZoneRules.Area area : ZoneRules.Area.values()) {
+               Map<Integer, ZoneRules.Profile> byTier = new HashMap<>();
+
+               for (int tier = 1; tier <= 5; tier++) {
+                  if (area.allows(tier)) {
+                     List<?> v = cfg.getList("profiles." + area + "." + tier);
+                     if (v == null || v.size() != 5 || v.stream().anyMatch(n -> !(n instanceof Number))) {
+                        throw new IllegalArgumentException("Missing profile " + area + " T" + tier);
+                     }
+
+                     byTier.put(tier, new ZoneRules.Profile(number(v, 0), number(v, 1), number(v, 2), whole(v, 3), whole(v, 4)));
+                  }
+               }
+
+               this.profiles.put(area, Map.copyOf(byTier));
+               ConfigurationSection entries = Objects.requireNonNull(cfg.getConfigurationSection("rosters." + area), "Missing roster " + area);
+               Map<EntityType, List<ZoneRules.Choice>> choices = new EnumMap<>(EntityType.class);
+               Map<String, Integer> ids = new HashMap<>();
+
+               for (String id : entries.getKeys(false)) {
+                  List<?> v = entries.getList(id);
+                  if (v == null || v.size() != 2 || v.stream().anyMatch(n -> !(n instanceof Number))) {
+                     throw new IllegalArgumentException("Invalid roster entry " + area + "/" + id);
+                  }
+
+                  ZoneRules.Choice choice = new ZoneRules.Choice(id, whole(v, 0), number(v, 1));
+                  if (!area.allows(choice.tier())) {
+                     throw new IllegalArgumentException("Tier outside area for " + area + "/" + id);
+                  }
+
+                  CustomMob mob = plugin.getCustomMobsManager().getCustomMob(id);
+                  if (mob == null) {
+                     plugin.getLogger().warning("Zone pilot: missing mob definition " + id + " in " + area);
+                  } else {
+                     choices.computeIfAbsent(mob.getType(), ignored -> new ArrayList<>()).add(choice);
+                     ids.put(id, choice.tier());
+                  }
+               }
+
+               for (Entry<EntityType, List<ZoneRules.Choice>> entry : choices.entrySet()) {
+                  if (entry.getValue().stream().mapToDouble(ZoneRules.Choice::chance).sum() > 100.00001) {
+                     throw new IllegalArgumentException("Replacement total exceeds 100 in " + area + "/" + entry.getKey());
+                  }
+               }
+
+               this.roster.put(area, choices);
+               this.tiers.put(area, Map.copyOf(ids));
+            }
+
+            for (int i = 1; i <= 4; i++) {
+               String id = cfg.getString("escorts." + i);
+               if (id != null && this.tiers.get(ZoneRules.Area.Z5).getOrDefault(id, 0) == i) {
+                  this.escorts.put(i, id);
+               }
+            }
+
+            plugin.getLogger()
+               .info(
+                  "Zone pilot active: "
+                     + this.risorse
+                     + " (5 bands), "
+                     + this.nether
+                     + ", "
+                     + this.end
+                     + "; indexed "
+                     + this.tiers.values().stream().mapToInt(Map::size).sum()
+                     + " roster entries."
+               );
+         }
+      }
+   }
+
+   private static double number(List<?> values, int i) {
+      return ((Number)values.get(i)).doubleValue();
+   }
+
+   private static int whole(List<?> values, int i) {
+      double value = number(values, i);
+      if (Double.isFinite(value) && value == (double)((int)value)) {
+         return (int)value;
+      } else {
+         throw new IllegalArgumentException("Expected a whole number");
+      }
+   }
+
+   private static YamlConfiguration read(CustomMobs plugin) throws IOException, InvalidConfigurationException {
+      File file = new File(plugin.getDataFolder(), "test-zones.yml");
+      YamlConfiguration cfg = new YamlConfiguration();
+      if (file.isFile()) {
+         cfg.load(file);
+      }
+
+      return cfg;
+   }
+
+   public static void prepareCatalog(CustomMobs plugin) {
+      try {
+         YamlConfiguration cfg = read(plugin);
+         if (!cfg.getBoolean("enabled")) {
+            return;
+         }
+
+         String end = cfg.getString("worlds.end", "world_askety_end");
+         if (!end.matches("[A-Za-z0-9_./-]+")) {
+            throw new IllegalArgumentException("Invalid End world name");
+         }
+
+         Path target = plugin.getDataFolder().toPath().resolve("Mobs/enderman_guardiano_t3.yml");
+         if (Files.exists(target)) {
+            return;
+         }
+
+         try (InputStream source = Objects.requireNonNull(plugin.getResource("EndermanPilot/enderman_guardiano_t3.yml"))) {
+            Files.createDirectories(target.getParent());
+            Files.writeString(target, new String(source.readAllBytes(), StandardCharsets.UTF_8).replace("world_askety_end", end), StandardOpenOption.CREATE_NEW);
+         }
+      } catch (InvalidConfigurationException | IllegalArgumentException | IOException var9) {
+         plugin.getLogger().log(Level.WARNING, "Could not prepare the End pilot mob", (Throwable)var9);
+      }
+   }
+
+   public static ZonePilot load(CustomMobs plugin) {
+      try {
+         return new ZonePilot(plugin, read(plugin), false);
+      } catch (InvalidConfigurationException | RuntimeException | IOException var2) {
+         plugin.getLogger().log(Level.SEVERE, "Invalid test-zones.yml; natural CustomMobs disabled", (Throwable)var2);
+         return new ZonePilot(plugin, new YamlConfiguration(), true);
+      }
+   }
+
+   public ZoneRules.Area area(Location at) {
+      if (this.enabled && at.getWorld() != null) {
+         World world = at.getWorld();
+         String name = world.getName();
+         if (name.equals(this.nether)) {
+            return ZoneRules.Area.NETHER;
+         } else if (name.equals(this.end)) {
+            return ZoneRules.Area.END;
+         } else if (!name.equals(this.risorse)) {
+            return null;
+         } else {
+            Location centre = world.getWorldBorder().getCenter();
+            return ZoneRules.risorse(at.getX(), at.getZ(), centre.getX(), centre.getZ());
+         }
+      } else {
+         return null;
+      }
+   }
+
+   public boolean ownsNaturalSpawns() {
+      return this.ownsNaturalSpawns;
+   }
+
+   private List<Integer> nearby(Location at) {
+      return at.getWorld().getNearbyEntities(at, 36.0, 14.0, 36.0).stream().filter(e -> e.isValid() && !e.isDead()).map(this::tier).filter(t -> t > 0).toList();
+   }
+
+   public ZoneRules.Choice choose(Location at, ZoneRules.Area area, EntityType type) {
+      List<ZoneRules.Choice> choices = this.roster.get(area).get(type);
+      if (choices == null) {
+         return null;
+      } else {
+         ZoneRules.Choice choice = ZoneRules.pick(choices, ThreadLocalRandom.current().nextDouble(100.0));
+         if (choice == null) {
+            return null;
+         } else {
+            Location centre = at.getWorld().getWorldBorder().getCenter();
+            if (area == ZoneRules.Area.Z1 && choice.tier() == 2 && Math.max(Math.abs(at.getX() - centre.getX()), Math.abs(at.getZ() - centre.getZ())) < 1050.0) {
+               return null;
+            } else {
+               return ZoneRules.permits(area, this.nearby(at), choice.tier()) ? choice : null;
+            }
+         }
+      }
+   }
+
+   private int tier(Entity entity) {
+      return (Integer)entity.getPersistentDataContainer().getOrDefault(this.tierKey, PersistentDataType.INTEGER, 0);
+   }
+
+   public void decorate(Entity entity, String id) {
+      ZoneRules.Area area = this.area(entity.getLocation());
+      if (area != null && entity instanceof LivingEntity living) {
+         PersistentDataContainer pdc = entity.getPersistentDataContainer();
+         int tier = this.tiers.get(area).getOrDefault(id, 0);
+         if (area == ZoneRules.Area.Z5 && id.equals("ragnetto_velenoso") && "effect".equals(pdc.get(NamespacedKeys.KEY_ORIGIN, PersistentDataType.STRING))) {
+            tier = 1;
+         }
+
+         ZoneRules.Profile profile = this.profiles.get(area).get(tier);
+         if (profile != null) {
+            pdc.set(this.tierKey, PersistentDataType.INTEGER, tier);
+            pdc.set(this.areaKey, PersistentDataType.STRING, area.name());
+            this.applyHealth(living, profile, true);
+            this.scheduleAttack(entity, profile.initialDelay());
+         }
+      }
+   }
+
+   private void applyHealth(LivingEntity living, ZoneRules.Profile profile, boolean full) {
+      AttributeInstance health = living.getAttribute((Attribute)Registry.ATTRIBUTE.get(NamespacedKey.minecraft("max_health")));
+      if (health != null) {
+         health.removeModifier(this.healthKey);
+         health.addTransientModifier(new AttributeModifier(this.healthKey, profile.health() - health.getBaseValue(), Operation.ADD_NUMBER));
+         if (full) {
+            living.setHealth(health.getValue());
+         }
+      }
+   }
+
+   @EventHandler
+   public void restoreHealth(EntitiesLoadEvent event) {
+      if (this.enabled) {
+         for (Entity entity : event.getEntities()) {
+            if (entity instanceof LivingEntity) {
+               LivingEntity living = (LivingEntity)entity;
+               ZoneRules.Profile profile = this.profileOf(entity);
+               if (profile != null) {
+                  this.applyHealth(living, profile, false);
+               }
+            }
+         }
+      }
+   }
+
+   public ZoneRules.Profile profileOf(Entity entity) {
+      if (!this.enabled) {
+         return null;
+      } else {
+         String origin = (String)entity.getPersistentDataContainer().get(this.areaKey, PersistentDataType.STRING);
+         return origin == null ? null : this.profiles.get(ZoneRules.Area.valueOf(origin)).get(this.tier(entity));
+      }
+   }
+
+   private void scheduleAttack(Entity mob, int ticks) {
+      long now = System.nanoTime();
+      if (this.nextAttack.size() > 512) {
+         this.nextAttack.values().removeIf(when -> when <= now);
+      }
+
+      this.nextAttack.put(mob.getUniqueId(), now + (long)ticks * 50000000L);
+   }
+
+   public boolean allowAttack(Entity mob, Player victim) {
+      int tier = this.enabled ? this.tier(mob) : 0;
+      if (tier == 0) {
+         return true;
+      } else if (!this.validTarget(mob, victim)) {
+         return false;
+      } else {
+         ZoneRules.Profile profile = this.profileOf(mob);
+         if (profile == null) {
+            return true;
+         } else if (System.nanoTime() < this.nextAttack.getOrDefault(mob.getUniqueId(), Long.MIN_VALUE)) {
+            return false;
+         } else {
+            this.scheduleAttack(mob, profile.interval());
+            return true;
+         }
+      }
+   }
+
+   @EventHandler(
+      priority = EventPriority.HIGH,
+      ignoreCancelled = true
+   )
+   public void target(EntityTargetLivingEntityEvent event) {
+      if (event.getTarget() instanceof Player player && !this.validTarget(event.getEntity(), player)) {
+         event.setCancelled(true);
+      }
+   }
+
+   @EventHandler(
+      priority = EventPriority.HIGH,
+      ignoreCancelled = true
+   )
+   public void effectTarget(CustomMobCustomEffectEvent event) {
+      Player target = event.getTarget();
+      if (target != null && !this.validTarget(event.getEntity(), target)) {
+         event.setCancelled(true);
+      }
+   }
+
+   private boolean validTarget(Entity mob, Player player) {
+      int tier = this.enabled ? this.tier(mob) : 0;
+      if (tier == 0) {
+         return true;
+      } else {
+         ZoneRules.Area at = this.area(player.getLocation());
+         return at != null && at.allows(tier);
+      }
+   }
+
+   public boolean keepEffect(Entity mob, String id, String effect) {
+      if (this.enabled && this.tier(mob) != 0) {
+         ZoneRules.Area current = this.area(mob.getLocation());
+         return current != null && current.allows(this.tier(mob)) && effect.equals(EFFECTS.get(id));
+      } else {
+         return true;
+      }
+   }
+
+   public boolean allowPackEffect(Entity mob) {
+      if (!this.enabled) {
+         return true;
+      } else {
+         String group = (String)mob.getPersistentDataContainer().get(this.packKey, PersistentDataType.STRING);
+         if (group == null) {
+            return true;
+         } else {
+            long now = System.nanoTime();
+            if (this.nextPackEffect.size() > 128) {
+               this.nextPackEffect.values().removeIf(t -> t <= now);
+            }
+
+            UUID id = UUID.fromString(group);
+            if (this.nextPackEffect.getOrDefault(id, Long.MIN_VALUE) > now) {
+               return false;
+            } else {
+               this.nextPackEffect.put(id, now + 3000000000L);
+               return true;
+            }
+         }
+      }
+   }
+
+   public boolean allowMining(Entity mob, Block block) {
+      if (!"piglin_t4".equals(mob.getPersistentDataContainer().get(NamespacedKeys.KEY_NAME, PersistentDataType.STRING))) {
+         return true;
+      } else if (!this.enabled) {
+         return false;
+      } else {
+         ZoneRules.Area at = this.area(mob.getLocation());
+         if (at != ZoneRules.Area.NETHER || this.tier(mob) != 4) {
+            return false;
+         } else if (block.getType() == Material.NETHERRACK && this.area(block.getLocation()) == at) {
+            long now = System.nanoTime();
+            if (this.nextMiner.size() > 128) {
+               this.nextMiner.values().removeIf(t -> t <= now);
+            }
+
+            UUID id = mob.getUniqueId();
+            if (this.nextMiner.getOrDefault(id, Long.MIN_VALUE) > now) {
+               return false;
+            } else {
+               this.nextMiner.put(id, now + 10000000000L);
+               return true;
+            }
+         } else {
+            return false;
+         }
+      }
+   }
+
+   public boolean allowSummon(Entity parent, Location destination) {
+      return this.enabled && this.tier(parent) != 0
+         ? this.area(parent.getLocation()) == ZoneRules.Area.Z5 && this.area(destination) == ZoneRules.Area.Z5 && this.nearby(destination).size() < 4
+         : true;
+   }
+
+   public String telemetry(Entity entity) {
+      String band = (String)entity.getPersistentDataContainer().get(this.areaKey, PersistentDataType.STRING);
+      String group = (String)entity.getPersistentDataContainer().get(this.packKey, PersistentDataType.STRING);
+      String origin = (String)entity.getPersistentDataContainer().get(NamespacedKeys.KEY_ORIGIN, PersistentDataType.STRING);
+      return " world="
+         + entity.getWorld().getName()
+         + (band == null ? "" : " zone=" + band + " tier=" + this.tier(entity))
+         + (group == null ? "" : " pack=" + group)
+         + (origin == null ? "" : " origin=" + origin);
+   }
+
+   @EventHandler
+   public void createPack(CustomMobSpawnEvent event) {
+      Entity leader = event.getEntity();
+      if (this.area(leader.getLocation()) == ZoneRules.Area.Z5
+         && this.tier(leader) >= 4
+         && "natural".equals(leader.getPersistentDataContainer().get(NamespacedKeys.KEY_ORIGIN, PersistentDataType.STRING))
+         && !leader.getPersistentDataContainer().has(this.packKey, PersistentDataType.STRING)) {
+         Location centre = leader.getLocation();
+         if (!centre.getNearbyPlayers(44.0, 24.0, 44.0).stream().noneMatch(p -> p.getGameMode() == GameMode.SURVIVAL)) {
+            if (this.escorts.size() == 4 && this.nearby(centre).size() == 1) {
+               String group = leader.getUniqueId().toString();
+               leader.getPersistentDataContainer().set(this.packKey, PersistentDataType.STRING, group);
+               List<Integer> wanted = ZoneRules.escorts(this.tier(leader), ThreadLocalRandom.current().nextDouble());
+               List<Location> pads = this.safePads(centre, wanted.size());
+
+               for (int i = 0; i < pads.size(); i++) {
+                  CustomMob ally = this.plugin.getCustomMobsManager().getCustomMob(this.escorts.get(wanted.get(i)));
+                  if (ally != null) {
+                     Entity spawned = ally.spawnCustomMob(pads.get(i), "effect");
+                     if (spawned != null) {
+                        spawned.getPersistentDataContainer().set(this.packKey, PersistentDataType.STRING, group);
+                        this.scheduleAttack(spawned, this.profiles.get(ZoneRules.Area.Z5).get(wanted.get(i)).initialDelay() + 11 * (i + 1));
+                     }
+                  }
+               }
+            }
+         }
+      }
+   }
+
+   private List<Location> safePads(Location at, int max) {
+      List<Location> pads = new ArrayList<>();
+
+      for (int[] offset : new int[][]{{5, 0}, {0, 5}, {-5, 0}, {0, -5}, {4, 4}, {-4, -4}, {4, -4}, {-4, 4}}) {
+         for (int dy : new int[]{0, 1, -1, 2, -2}) {
+            Location p = at.clone().add((double)offset[0], (double)dy, (double)offset[1]).toBlockLocation().add(0.5, 0.0, 0.5);
+            World world = p.getWorld();
+            if (world.isChunkLoaded(p.getBlockX() >> 4, p.getBlockZ() >> 4) && world.getWorldBorder().isInside(p) && this.area(p) == ZoneRules.Area.Z5) {
+               Block feet = p.getBlock();
+               Block floor = feet.getRelative(0, -1, 0);
+               Block head = feet.getRelative(0, 1, 0);
+               if (floor.getType().isSolid() && floor.getType() != Material.MAGMA_BLOCK && feet.getType().isAir() && head.getType().isAir()) {
+                  pads.add(p);
+                  break;
+               }
+            }
+         }
+
+         if (pads.size() == max) {
+            break;
+         }
+      }
+
+      return pads;
+   }
+
+   @EventHandler(
+      priority = EventPriority.MONITOR,
+      ignoreCancelled = true
+   )
+   public void move(PlayerMoveEvent e) {
+      if (this.enabled && e.hasChangedBlock()) {
+         this.display(e.getPlayer(), e.getTo());
+      }
+   }
+
+   @EventHandler(
+      priority = EventPriority.MONITOR,
+      ignoreCancelled = true
+   )
+   public void teleport(PlayerTeleportEvent e) {
+      this.later(e.getPlayer());
+   }
+
+   @EventHandler
+   public void join(PlayerJoinEvent e) {
+      this.later(e.getPlayer());
+   }
+
+   @EventHandler
+   public void respawn(PlayerRespawnEvent e) {
+      this.later(e.getPlayer());
+   }
+
+   @EventHandler
+   public void quit(PlayerQuitEvent e) {
+      this.shown.remove(e.getPlayer().getUniqueId());
+      this.lastTitle.remove(e.getPlayer().getUniqueId());
+   }
+
+   private void later(Player player) {
+      if (this.enabled) {
+         Bukkit.getScheduler().runTask(this.plugin, () -> {
+            if (player.isOnline()) {
+               this.display(player, player.getLocation());
+            }
+         });
+      }
+   }
+
+   private void display(Player player, Location destination) {
+      ZoneRules.Area next = this.area(destination);
+      UUID id = player.getUniqueId();
+      if (next == null) {
+         this.shown.remove(id);
+         this.lastTitle.remove(id);
+      } else {
+         long now = System.currentTimeMillis();
+         if (this.shown.get(id) != next && now - this.lastTitle.getOrDefault(id, 0L) >= 900L) {
+            this.shown.put(id, next);
+            this.lastTitle.put(id, now);
+            player.showTitle(Title.title(Component.text(next.title), Component.text(next.subtitle), TITLE_TIMES));
+         }
+      }
+   }
+}

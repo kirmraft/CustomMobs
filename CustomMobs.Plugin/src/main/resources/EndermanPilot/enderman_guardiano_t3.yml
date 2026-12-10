@@ -1,0 +1,17 @@
+mob:
+  type: ENDERMAN
+  name: '&5Guardiano del Vuoto'
+worlds:
+  - world_askety_end
+special:
+  visible-name: true
+  persistent: false
+  replace-natural: 0
+  health: 44
+  aggressive: true
+  follow-range: 20
+  damage:
+    ==: ca.pandaaa.custommobs.utils.DamageRange
+    minimum-damage: 5.8
+    maximum-damage: 7.6
+exclude-from-metrics: true

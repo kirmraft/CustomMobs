@@ -1,0 +1,102 @@
+# Explicitly enable only on the Survival MMO test instance.
+enabled: false
+worlds:
+  risorse: world_askety_risorse
+  nether: world_askety_nether
+  end: world_askety_end
+profiles:
+  # HP, minimum damage, maximum damage, attack interval in ticks, first attack delay in ticks
+  Z1:
+    1: [24, 2.0, 2.6, 37, 20]
+    2: [34, 3.8, 5.0, 36, 20]
+  Z2:
+    3: [46, 6.0, 7.6, 38, 20]
+  Z3:
+    3: [46, 6.0, 7.6, 38, 20]
+    4: [70, 9.2, 12.2, 39, 22]
+  Z4:
+    4: [70, 9.2, 12.2, 39, 22]
+    5: [155, 11.5, 15.5, 36, 24]
+  Z5:
+    1: [24, 2.0, 2.6, 37, 20]
+    2: [34, 3.8, 5.0, 36, 20]
+    3: [46, 6.0, 7.6, 38, 20]
+    4: [70, 9.2, 12.2, 39, 22]
+    5: [155, 11.5, 15.5, 36, 24]
+  NETHER:
+    3: [42, 5.6, 7.2, 39, 20]
+    4: [68, 8.6, 11.4, 41, 23]
+    5: [150, 11.5, 15.0, 38, 24]
+  END:
+    3: [44, 5.8, 7.6, 40, 22]
+    4: [100, 9.0, 12.0, 43, 24]
+    5: [180, 12.5, 16.0, 40, 27]
+rosters:
+  # Mob id: [tier, absolute percentage of eligible natural spawns of its vanilla type]
+  Z1:
+    zombie_famelico: [1, 25]
+    ragno_saltatore: [1, 20]
+    scheletro_inchiodatore: [1, 12]
+    zombie_corrotto: [2, 5]
+    scheletro_incendiario: [2, 3]
+  Z2:
+    zombie_abissale: [3, 16]
+    ragno_delle_tenebre: [3, 12]
+    cecchino_d_ossa: [3, 10]
+  Z3:
+    zombie_abissale: [3, 11]
+    ragno_delle_tenebre: [3, 10]
+    cecchino_d_ossa: [3, 8]
+    mietitore_del_villaggio: [4, 8]
+    zombie_campione: [4, 6]
+  Z4:
+    zombie_campione: [4, 8]
+    matriarca_ragni: [4, 8]
+    ragno_colosso: [5, 1]
+    re_delle_ossa: [5, 0.5]
+  Z5:
+    zombie_famelico: [1, 18]
+    ragno_saltatore: [1, 15]
+    zombie_corrotto: [2, 9]
+    scheletro_incendiario: [2, 7]
+    zombie_abissale: [3, 12]
+    ragno_delle_tenebre: [3, 12]
+    cecchino_d_ossa: [3, 9]
+    zombie_campione: [4, 8]
+    matriarca_ragni: [4, 8]
+    ragno_colosso: [5, 2]
+    re_delle_ossa: [5, 1.5]
+  NETHER:
+    piglin_t3: [3, 7]
+    piglin_t4: [4, 14]
+    piglin_t5: [5, 1]
+    blaze_t3: [3, 7]
+    blaze_t4: [4, 14]
+    blaze_t5: [5, 1]
+    hoglin_t3: [3, 7]
+    hoglin_t4: [4, 14]
+    hoglin_t5: [5, 1]
+    scheletro_wither_t3: [3, 7]
+    scheletro_wither_t4: [4, 14]
+    scheletro_wither_t5: [5, 1]
+    piglin_bruto_t3: [3, 7]
+    piglin_bruto_t4: [4, 14]
+    piglin_bruto_t5: [5, 1]
+    piglin_zombificato_t3: [3, 7]
+    piglin_zombificato_t4: [4, 14]
+    piglin_zombificato_t5: [5, 1]
+  END:
+    enderman_guardiano_t3: [3, 14]
+    enderman_sussurrante: [4, 5]
+    enderman_divoratore: [5, 1]
+    shulker_t3: [3, 14]
+    shulker_t4: [4, 5]
+    shulker_t5: [5, 1]
+    endermite_t3: [3, 14]
+    endermite_t4: [4, 5]
+    endermite_t5: [5, 1]
+escorts:
+  1: zombie_famelico
+  2: zombie_corrotto
+  3: cecchino_d_ossa
+  4: zombie_campione

@@ -91,7 +91,8 @@ public class Telemetria implements Listener {
         String mob = nome(attaccante);
         if (mob != null && event.getEntity() instanceof Player player) {
             ULTIMO_CONTATTO.put(player.getUniqueId(), new Contatto(mob, attaccante.getUniqueId(), System.currentTimeMillis()));
-            scrivi("colpo", mob, attaccante.getUniqueId(), player, event.getCause().name(), event.getDamage(), event.getFinalDamage(), stato(player));
+            scrivi("colpo", mob, attaccante.getUniqueId(), player, event.getCause().name(), event.getDamage(), event.getFinalDamage(),
+                    stato(player) + CustomMobs.getPlugin().getZonePilot().telemetry(attaccante));
             return;
         }
         // Lightning and other damage whose damager is not the mob itself, right after a CustomMob (not PvP).

@@ -13,6 +13,7 @@ import org.bukkit.event.inventory.ClickType;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.Vector;
 
+import ca.pandaaa.custommobs.CustomMobs;
 import ca.pandaaa.custommobs.configurations.CustomMobConfiguration;
 import ca.pandaaa.custommobs.custommobs.CustomMob;
 import ca.pandaaa.custommobs.guis.BasicTypes.IntegerGUI;
@@ -165,6 +166,9 @@ public class Miner extends CustomMobCustomEffect {
 
         Block block = firstObstruction(mob.getLocation(), target.getLocation());
         if (block == null || block.getLocation().add(0.5, 0.5, 0.5).distance(mob.getLocation()) > DIG_REACH)
+            return;
+        CustomMobs plugin = CustomMobs.getPlugin();
+        if (plugin != null && plugin.getZonePilot() != null && !plugin.getZonePilot().allowMining(mob, block))
             return;
         cooldown = now + DIG_INTERVAL_MS;
         // Unbreakable (bedrock, container, mob_griefing off, WorldGuard, another plugin): stop here, never dig around it.

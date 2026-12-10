@@ -13,6 +13,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.inventory.ItemStack;
 
+import ca.pandaaa.custommobs.CustomMobs;
 import ca.pandaaa.custommobs.configurations.CustomMobConfiguration;
 import ca.pandaaa.custommobs.custommobs.CustomMob;
 import ca.pandaaa.custommobs.guis.BasicTypes.CustomMobsGUI;
@@ -54,6 +55,7 @@ public class MobSpawner extends CustomMobCustomEffect {
     }
 
     public List<Player> triggerCustomEffect(Entity entity) {
+        if(spawnedCustomMob == null) return null;
         if(!attesa.pronto(entity.getUniqueId())) return null;
         if(triggerCustomEffectCancelled(entity, null, this)) return null;
         attesa.avvia(entity.getUniqueId(), cooldown);
@@ -63,11 +65,14 @@ public class MobSpawner extends CustomMobCustomEffect {
             double distance = 4 + (6 - 4) * random.nextDouble();
             double offsetX = Math.cos(angle) * distance;
             double offsetZ = Math.sin(angle) * distance;
-            spawnedCustomMob.spawnCustomMob(new Location(
+            Location destination = new Location(
                     entity.getWorld(),
                     entity.getLocation().getX() + offsetX,
                     entity.getLocation().getY(),
-                    entity.getLocation().getZ() + offsetZ), CustomMob.ORIGIN_EFFECT);
+                    entity.getLocation().getZ() + offsetZ);
+            CustomMobs plugin = CustomMobs.getPlugin();
+            if(plugin == null || plugin.getZonePilot() == null || plugin.getZonePilot().allowSummon(entity, destination))
+                spawnedCustomMob.spawnCustomMob(destination, CustomMob.ORIGIN_EFFECT);
         }
         return new ArrayList<>();
     }

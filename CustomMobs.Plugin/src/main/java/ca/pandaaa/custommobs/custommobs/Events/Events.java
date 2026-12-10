@@ -60,12 +60,23 @@ public class Events implements Listener {
         return cura && vita > vitaMax / 2;
     }
 
-    @EventHandler
+    @EventHandler(ignoreCancelled = true)
     public void onDamage(EntityDamageByEntityEvent event) {
         Entity entity = attacker(event.getDamager());
 
         if (entity == null)
             return;
+
+        ZonePilot pilot = CustomMobs.getPlugin().getZonePilot();
+        if (event.getEntity() instanceof Player player && !pilot.allowAttack(entity, player)) {
+            event.setCancelled(true);
+            return;
+        }
+        ZoneRules.Profile profile = pilot.profileOf(entity);
+        if (profile != null) {
+            event.setDamage(profile.minDamage() + (profile.maxDamage() - profile.minDamage()) * RANDOM.nextDouble());
+            return;
+        }
 
         Set<NamespacedKey> keys = entity.getPersistentDataContainer().getKeys();
         if (keys.contains(NamespacedKeys.KEY_MIN_DAMAGE) && keys.contains(NamespacedKeys.KEY_MAX_DAMAGE)) {
@@ -91,9 +102,13 @@ public class Events implements Listener {
     private Collection<CustomMobCustomEffect> onHitEffectsOf(Entity entity) {
         if (!isCustomMob(entity))
             return null;
-        return CustomMobs.getPlugin().getCustomMobsManager().getCustomMob(
-                entity.getPersistentDataContainer().get(NamespacedKeys.KEY_NAME, PersistentDataType.STRING))
-                .getCustomMobCustomEffects();
+        CustomMob mob = CustomMobs.getPlugin().getCustomMobsManager().getCustomMob(
+                entity.getPersistentDataContainer().get(NamespacedKeys.KEY_NAME, PersistentDataType.STRING));
+        if (mob == null)
+            return null;
+        Collection<CustomMobCustomEffect> effects = mob.effectsFor(entity);
+        boolean onHit = effects.stream().anyMatch(e -> e.isEnabled() && e.getCustomEffectType() == CustomEffectType.ON_DAMAGE_ON_PLAYER);
+        return onHit && !CustomMobs.getPlugin().getZonePilot().allowPackEffect(entity) ? java.util.List.of() : effects;
     }
 
     /** Runs the enabled ON_DAMAGE_ON_PLAYER effects of the CustomMob that hit (or shot) a player. */
@@ -198,14 +213,14 @@ public class Events implements Listener {
             return;
         }
 
-        CustomMobCustomEffect trailEffect = customMob.getCustomMobCustomEffects().stream().filter(
+        CustomMobCustomEffect trailEffect = customMob.effectsFor(entity).stream().filter(
                 x -> x.isEnabled()
                         && x.getClass().getSimpleName().equalsIgnoreCase("Trail"))
                 .findFirst().orElse(null);
         if (trailEffect != null && !Trail.activeTrails.containsKey(entity.getUniqueId()))
             Trail.activeTrails.put(entity.getUniqueId(), (Trail) trailEffect);
 
-        CustomMobCustomEffect minerEffect = customMob.getCustomMobCustomEffects().stream().filter(
+        CustomMobCustomEffect minerEffect = customMob.effectsFor(entity).stream().filter(
                 x -> x.isEnabled()
                         && x.getClass().getSimpleName().equalsIgnoreCase("Miner"))
                 .findFirst().orElse(null);
@@ -465,6 +480,16 @@ public class Events implements Listener {
         if (isCustomMob(entity))
             return;
         World world = event.getLocation().getWorld();
+
+        ZonePilot pilot = CustomMobs.getPlugin().getZonePilot();
+        if (pilot.ownsNaturalSpawns()) {
+            ZoneRules.Area area = pilot.area(event.getLocation());
+            ZoneRules.Choice pick = area == null ? null : pilot.choose(event.getLocation(), area, event.getEntityType());
+            CustomMob mob = pick == null ? null : CustomMobs.getPlugin().getCustomMobsManager().getCustomMob(pick.id());
+            if (mob != null)
+                mob.spawnCustomMob(entity, CustomMob.ORIGIN_NATURAL);
+            return;
+        }
 
         Map<CustomMob, Double> customMobReplacePercentages = new HashMap<>();
         double totalPercentage = 0;
