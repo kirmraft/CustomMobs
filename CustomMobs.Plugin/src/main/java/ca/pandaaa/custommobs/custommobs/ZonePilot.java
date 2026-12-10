@@ -560,12 +560,15 @@ public final class ZonePilot implements Listener {
          return;
       }
 
+      double speed = aim.length();
       aim.normalize();
       Vector side = ZoneRules.sideways(aim);
       for (int sign : new int[]{-1, 1}) {
          // The shooter is set only after the spawn: the launch event of an extra fireball must not call this again.
          Fireball extra = fireball.getWorld().spawn(fireball.getLocation().add(side.clone().multiply(2.0 * sign)), LargeFireball.class);
-         extra.setDirection(aim.clone().add(side.clone().multiply(0.15 * sign)));
+         Vector way = aim.clone().add(side.clone().multiply(0.15 * sign)).normalize();
+         extra.setDirection(way);
+         extra.setVelocity(way.multiply(speed)); // a spawned fireball starts ten times faster than a shot one
          extra.setYield(fireball.getYield());
          extra.setIsIncendiary(fireball.isIncendiary());
          extra.setShooter(ghast);
@@ -583,8 +586,10 @@ public final class ZonePilot implements Listener {
          && event.getDamager() instanceof Player player
          && event.getCause() == EntityDamageEvent.DamageCause.ENTITY_ATTACK
          && this.tier(blaze) < 4
+         && player.getLocation().distanceSquared(blaze.getLocation()) < 36.0 // powers also hit as ENTITY_ATTACK, from far away
          && this.area(blaze.getLocation()) == ZoneRules.Area.NETHER) {
-         player.damage(3.0, DamageSource.builder(DamageType.THORNS).withCausingEntity(blaze).withDirectEntity(blaze).build());
+         // 2 becomes 3 on HARD: thorns scale with the difficulty.
+         player.damage(2.0, DamageSource.builder(DamageType.THORNS).withCausingEntity(blaze).withDirectEntity(blaze).build());
       }
    }
 
