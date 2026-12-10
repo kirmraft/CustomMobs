@@ -75,7 +75,14 @@ public final class ZonePilot implements Listener {
       Map.entry("cubo_magma_t4", "Charge"),
       Map.entry("hoglin_t5", "Trampoline"),
       Map.entry("enderman_sussurrante", "Infection"),
-      Map.entry("shulker_t5", "Fireball")
+      Map.entry("shulker_t5", "Fireball"),
+      // 10-12 Nether: annoying, not deadlier. T4/T5 (mini bosses) stay as they were; zombified piglins too, they are neutral.
+      Map.entry("piglin_t3", "Infection"),
+      Map.entry("piglin_bruto_t3", "Infection"),
+      Map.entry("hoglin_t3", "Infection"),
+      Map.entry("blaze_t3", "Vanish"),
+      Map.entry("scheletro_wither_t3", "GravityPull"),
+      Map.entry("ghast_t3", "Fireball")
    );
    private final CustomMobs plugin;
    private final boolean enabled;
@@ -91,6 +98,7 @@ public final class ZonePilot implements Listener {
    private final Map<ZoneRules.Area, Map<EntityType, List<ZoneRules.Choice>>> roster = new EnumMap<>(ZoneRules.Area.class);
    private final Map<ZoneRules.Area, Map<String, Integer>> tiers = new EnumMap<>(ZoneRules.Area.class);
    private final Map<Integer, String> escorts = new HashMap<>();
+   private ZoneRules.Pack netherPack;
    private final Map<UUID, Long> nextAttack = new HashMap<>();
    private final Map<UUID, Long> nextPackEffect = new HashMap<>();
    private final Map<UUID, Long> nextMiner = new HashMap<>();
@@ -165,6 +173,16 @@ public final class ZonePilot implements Listener {
                String id = cfg.getString("escorts." + i);
                if (id != null && this.tiers.get(ZoneRules.Area.Z5).getOrDefault(id, 0) == i) {
                   this.escorts.put(i, id);
+               }
+            }
+
+            ConfigurationSection pack = cfg.getConfigurationSection("nether-pack");
+            if (pack != null) {
+               this.netherPack = new ZoneRules.Pack(pack.getString("leader", ""), pack.getString("ally", ""), pack.getInt("count"), pack.getDouble("chance"));
+               for (String id : List.of(this.netherPack.leader(), this.netherPack.ally())) {
+                  if (plugin.getCustomMobsManager().getCustomMob(id) == null) {
+                     plugin.getLogger().warning("Zone pilot: missing mob definition " + id + " in nether-pack");
+                  }
                }
             }
 
@@ -483,6 +501,37 @@ public final class ZonePilot implements Listener {
          + (origin == null ? "" : " origin=" + origin);
    }
 
+   /** A pack leader born in the Nether near a player may bring allies. They are not in the roster: no tier, no zone profile. */
+   @EventHandler
+   public void createNetherPack(CustomMobSpawnEvent event) {
+      Entity leader = event.getEntity();
+      PersistentDataContainer pdc = leader.getPersistentDataContainer();
+      if (this.netherPack == null
+         || this.area(leader.getLocation()) != ZoneRules.Area.NETHER
+         || !this.netherPack.leader().equals(pdc.get(NamespacedKeys.KEY_NAME, PersistentDataType.STRING))
+         || !"natural".equals(pdc.get(NamespacedKeys.KEY_ORIGIN, PersistentDataType.STRING))
+         || ThreadLocalRandom.current().nextDouble(100.0) >= this.netherPack.chance()) {
+         return;
+      }
+
+      Location centre = leader.getLocation();
+      CustomMob ally = this.plugin.getCustomMobsManager().getCustomMob(this.netherPack.ally());
+      if (ally == null
+         || centre.getNearbyPlayers(44.0, 24.0, 44.0).stream().noneMatch(p -> p.getGameMode() == GameMode.SURVIVAL)
+         || centre.getNearbyEntities(36.0, 14.0, 36.0).stream().anyMatch(e -> e.getPersistentDataContainer().has(this.packKey, PersistentDataType.STRING))) {
+         return;
+      }
+
+      String group = leader.getUniqueId().toString();
+      pdc.set(this.packKey, PersistentDataType.STRING, group);
+      for (Location pad : this.safePads(centre, this.netherPack.count(), ZoneRules.Area.NETHER)) {
+         Entity spawned = ally.spawnCustomMob(pad, "effect");
+         if (spawned != null) {
+            spawned.getPersistentDataContainer().set(this.packKey, PersistentDataType.STRING, group);
+         }
+      }
+   }
+
    @EventHandler
    public void createPack(CustomMobSpawnEvent event) {
       Entity leader = event.getEntity();
@@ -496,7 +545,7 @@ public final class ZonePilot implements Listener {
                String group = leader.getUniqueId().toString();
                leader.getPersistentDataContainer().set(this.packKey, PersistentDataType.STRING, group);
                List<Integer> wanted = ZoneRules.escorts(this.tier(leader), ThreadLocalRandom.current().nextDouble());
-               List<Location> pads = this.safePads(centre, wanted.size());
+               List<Location> pads = this.safePads(centre, wanted.size(), ZoneRules.Area.Z5);
 
                for (int i = 0; i < pads.size(); i++) {
                   CustomMob ally = this.plugin.getCustomMobsManager().getCustomMob(this.escorts.get(wanted.get(i)));
@@ -513,14 +562,14 @@ public final class ZonePilot implements Listener {
       }
    }
 
-   private List<Location> safePads(Location at, int max) {
+   private List<Location> safePads(Location at, int max, ZoneRules.Area area) {
       List<Location> pads = new ArrayList<>();
 
       for (int[] offset : new int[][]{{5, 0}, {0, 5}, {-5, 0}, {0, -5}, {4, 4}, {-4, -4}, {4, -4}, {-4, 4}}) {
          for (int dy : new int[]{0, 1, -1, 2, -2}) {
             Location p = at.clone().add((double)offset[0], (double)dy, (double)offset[1]).toBlockLocation().add(0.5, 0.0, 0.5);
             World world = p.getWorld();
-            if (world.isChunkLoaded(p.getBlockX() >> 4, p.getBlockZ() >> 4) && world.getWorldBorder().isInside(p) && this.area(p) == ZoneRules.Area.Z5) {
+            if (world.isChunkLoaded(p.getBlockX() >> 4, p.getBlockZ() >> 4) && world.getWorldBorder().isInside(p) && this.area(p) == area) {
                Block feet = p.getBlock();
                Block floor = feet.getRelative(0, -1, 0);
                Block head = feet.getRelative(0, 1, 0);

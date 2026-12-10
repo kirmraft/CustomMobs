@@ -79,6 +79,15 @@ public final class ZoneRules {
       }
    }
 
+   /** Mob that may be born with allies: chance in %, at most 4 allies. */
+   public static record Pack(String leader, String ally, int count, double chance) {
+      public Pack {
+         if (leader.isEmpty() || ally.isEmpty() || leader.equals(ally) || count < 1 || count > 4 || !(chance > 0.0) || chance > 100.0) {
+            throw new IllegalArgumentException("Invalid nether-pack");
+         }
+      }
+   }
+
    public static record Choice(String id, int tier, double chance) {
       public Choice(String id, int tier, double chance) {
          if (id.matches("[a-z0-9_]+") && tier >= 1 && tier <= 5 && Double.isFinite(chance) && !(chance <= 0.0) && !(chance > 100.0)) {
