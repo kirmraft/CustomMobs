@@ -40,14 +40,23 @@ import org.bukkit.block.Block;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.damage.DamageSource;
+import org.bukkit.damage.DamageType;
+import org.bukkit.entity.Blaze;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Fireball;
+import org.bukkit.entity.Ghast;
+import org.bukkit.entity.LargeFireball;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
+import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -56,6 +65,7 @@ import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.util.Vector;
 
 public final class ZonePilot implements Listener {
    private static final String FILE = "test-zones.yml";
@@ -81,8 +91,7 @@ public final class ZonePilot implements Listener {
       Map.entry("piglin_bruto_t3", "Infection"),
       Map.entry("hoglin_t3", "Infection"),
       Map.entry("blaze_t3", "Vanish"),
-      Map.entry("scheletro_wither_t3", "GravityPull"),
-      Map.entry("ghast_t3", "Fireball")
+      Map.entry("scheletro_wither_t3", "Infection")
    );
    private final CustomMobs plugin;
    private final boolean enabled;
@@ -525,10 +534,57 @@ public final class ZonePilot implements Listener {
       String group = leader.getUniqueId().toString();
       pdc.set(this.packKey, PersistentDataType.STRING, group);
       for (Location pad : this.safePads(centre, this.netherPack.count(), ZoneRules.Area.NETHER)) {
+         if (!((LivingEntity)leader).hasLineOfSight(pad.clone().add(0.0, 1.0, 0.0))) {
+            continue; // the other side of a wall, maybe inside a player's shelter
+         }
+
          Entity spawned = ally.spawnCustomMob(pad, "effect");
          if (spawned != null) {
             spawned.getPersistentDataContainer().set(this.packKey, PersistentDataType.STRING, group);
          }
+      }
+   }
+
+   /** A T3 ghast shoots three fireballs: vanilla decides when and where, two more fly beside it. */
+   @EventHandler(
+      priority = EventPriority.MONITOR,
+      ignoreCancelled = true
+   )
+   public void ghastVolley(ProjectileLaunchEvent event) {
+      if (!this.enabled || !(event.getEntity() instanceof LargeFireball fireball) || !(fireball.getShooter() instanceof Ghast ghast) || this.tier(ghast) != 3) {
+         return;
+      }
+
+      Vector aim = fireball.getVelocity();
+      if (aim.isZero()) {
+         return;
+      }
+
+      aim.normalize();
+      Vector side = ZoneRules.sideways(aim);
+      for (int sign : new int[]{-1, 1}) {
+         // The shooter is set only after the spawn: the launch event of an extra fireball must not call this again.
+         Fireball extra = fireball.getWorld().spawn(fireball.getLocation().add(side.clone().multiply(2.0 * sign)), LargeFireball.class);
+         extra.setDirection(aim.clone().add(side.clone().multiply(0.15 * sign)));
+         extra.setYield(fireball.getYield());
+         extra.setIsIncendiary(fireball.isIncendiary());
+         extra.setShooter(ghast);
+      }
+   }
+
+   /** Blazes of the Nether burn who hits them up close, T4/T5 (mini bosses) excluded. */
+   @EventHandler(
+      priority = EventPriority.MONITOR,
+      ignoreCancelled = true
+   )
+   public void blazeThorns(EntityDamageByEntityEvent event) {
+      if (this.enabled
+         && event.getEntity() instanceof Blaze blaze
+         && event.getDamager() instanceof Player player
+         && event.getCause() == EntityDamageEvent.DamageCause.ENTITY_ATTACK
+         && this.tier(blaze) < 4
+         && this.area(blaze.getLocation()) == ZoneRules.Area.NETHER) {
+         player.damage(3.0, DamageSource.builder(DamageType.THORNS).withCausingEntity(blaze).withDirectEntity(blaze).build());
       }
    }
 

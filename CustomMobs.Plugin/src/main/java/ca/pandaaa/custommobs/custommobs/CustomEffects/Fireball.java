@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Random;
 
 import org.bukkit.GameMode;
-import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.entity.DragonFireball;
 import org.bukkit.entity.Entity;
@@ -65,13 +64,6 @@ public class Fireball extends CustomMobCustomEffect {
     private static final String RADIUS = "custom-effects.fireball.radius";
     private int radius;
 
-    /** How many fireballs one shot releases, fanned out around the target; 1 keeps the old single shot. */
-    private static final String AMOUNT = "custom-effects.fireball.amount";
-    private final int amount;
-    private static final double FAN_RADIANS = Math.toRadians(12);
-    /** Large fireballs hit each other: the fan starts this far from the shooter, where they no longer overlap. */
-    private static final double FAN_START = 5.5;
-
     public Fireball(CustomMobConfiguration mobConfiguration) {
         super(mobConfiguration, CustomEffectType.COOLDOWN);
 
@@ -80,7 +72,6 @@ public class Fireball extends CustomMobCustomEffect {
         this.shootOnlyOnePlayer = getCustomEffectOption(SHOOT_ONLY_ONE_PLAYER, Boolean.class, true);
         this.breakBlocks = getCustomEffectOption(BREAK_BLOCKS, Boolean.class, false);
         this.radius = getCustomEffectOption(RADIUS, Integer.class, 25);
-        this.amount = Math.clamp(getCustomEffectOption(AMOUNT, Integer.class, 1), 1, 5);
     }
 
     public List<Player> triggerCustomEffect(Entity entity) {
@@ -120,41 +111,17 @@ public class Fireball extends CustomMobCustomEffect {
                 .subtract(shooter.getLocation().toVector())
                 .normalize();
 
-        if (amount > 1 && !dragonFireball) {
-            Location from = shooter.getLocation().add(0, shooter.getHeight() / 2, 0);
-            Vector toTarget = target.getEyeLocation().toVector().subtract(from.toVector());
-            if (toTarget.length() < FAN_START + 2) return;
-            for (Vector each : fan(toTarget.normalize(), amount))
-                launch(shooter, from.clone().add(each.clone().multiply(FAN_START)), each);
-            return;
-        }
-
         if (dragonFireball) {
             DragonFireball fireball = shooter.getWorld().spawn(shooter.getLocation().add(0, 1, 0), DragonFireball.class);
             fireball.setDirection(direction);
             fireball.setShooter((ProjectileSource) shooter);
         } else {
-            launch(shooter, shooter.getLocation().add(0, 1, 0), direction);
+            org.bukkit.entity.Fireball fireball = shooter.getWorld().spawn(shooter.getLocation().add(0, 1, 0), org.bukkit.entity.Fireball.class);
+            fireball.setDirection(direction);
+            fireball.setYield(breakBlocks ? explosionStrength : 0F);
+            fireball.setIsIncendiary(false);
+            fireball.setShooter((ProjectileSource) shooter);
         }
-    }
-
-    private void launch(Entity shooter, Location from, Vector direction) {
-        org.bukkit.entity.Fireball fireball = shooter.getWorld().spawn(from, org.bukkit.entity.Fireball.class);
-        fireball.setDirection(direction);
-        fireball.setYield(breakBlocks ? explosionStrength : 0F);
-        fireball.setIsIncendiary(false);
-        fireball.setShooter((ProjectileSource) shooter);
-    }
-
-    /** Directions of a volley: a sideways fan centred on the target, equally wide when shooting straight down. */
-    static List<Vector> fan(Vector direction, int amount) {
-        Vector side = direction.getCrossProduct(new Vector(0, 1, 0));
-        if (side.lengthSquared() < 1e-6) side = new Vector(1, 0, 0);
-        Vector axis = side.getCrossProduct(direction).normalize();
-        List<Vector> directions = new ArrayList<>();
-        for (int i = 0; i < amount; i++)
-            directions.add(direction.clone().rotateAroundNonUnitAxis(axis, (i - (amount - 1) / 2.0) * FAN_RADIANS));
-        return directions;
     }
 
     public ItemStack modifyOption(Player clicker, CustomMob customMob, String option, ClickType clickType) {

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.List;
 
 import ca.pandaaa.custommobs.custommobs.ZoneRules.Area;
+import org.bukkit.util.Vector;
 import org.junit.jupiter.api.Test;
 
 class ZoneRulesTest {
@@ -16,6 +17,15 @@ class ZoneRulesTest {
         assertFalse(ZoneRules.permits(Area.NETHER, List.of(3, 3), 3));
         assertFalse(ZoneRules.permits(Area.NETHER, List.of(5), 3));
         assertFalse(ZoneRules.permits(Area.NETHER, List.of(), 2));
+    }
+
+    @Test
+    void sideFireballsStartBesideTheMiddleOneEvenStraightDown() {
+        for (Vector aim : List.of(new Vector(1, -0.4, 0.3), new Vector(0.001, -3, 0), new Vector(0, -1, 0))) {
+            Vector side = ZoneRules.sideways(aim);
+            assertEquals(1, side.length(), 1e-9);
+            assertEquals(0, side.dot(aim), 1e-9);
+        }
     }
 
     @Test

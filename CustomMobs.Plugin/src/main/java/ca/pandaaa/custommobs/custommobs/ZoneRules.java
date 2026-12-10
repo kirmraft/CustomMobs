@@ -1,6 +1,7 @@
 package ca.pandaaa.custommobs.custommobs;
 
 import java.util.List;
+import org.bukkit.util.Vector;
 
 public final class ZoneRules {
    private ZoneRules() {
@@ -77,6 +78,12 @@ public final class ZoneRules {
       public boolean allows(int tier) {
          return tier >= this.minTier && tier <= this.maxTier;
       }
+   }
+
+   /** Unit vector at a right angle to {@code direction}, level with the ground. */
+   static Vector sideways(Vector direction) {
+      Vector side = direction.getCrossProduct(new Vector(0, 1, 0));
+      return side.lengthSquared() < 1e-6 ? new Vector(1, 0, 0) : side.normalize();
    }
 
    /** Mob that may be born with allies: chance in %, at most 4 allies. */

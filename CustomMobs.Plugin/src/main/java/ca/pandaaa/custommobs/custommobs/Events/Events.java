@@ -64,7 +64,8 @@ public class Events implements Listener {
     public void onDamage(EntityDamageByEntityEvent event) {
         Entity entity = attacker(event.getDamager());
 
-        if (entity == null)
+        // Thorns is not an attack of the mob: it keeps its own damage and does not use up the mob's next hit.
+        if (entity == null || event.getCause() == EntityDamageEvent.DamageCause.THORNS)
             return;
 
         ZonePilot pilot = CustomMobs.getPlugin().getZonePilot();
@@ -95,7 +96,7 @@ public class Events implements Listener {
      */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onHitEffects(EntityDamageByEntityEvent event) {
-        triggerOnHitEffects(event.isCancelled(), event.getDamager(), event.getEntity(), this::onHitEffectsOf);
+        triggerOnHitEffects(event.isCancelled() || event.getCause() == EntityDamageEvent.DamageCause.THORNS, event.getDamager(), event.getEntity(), this::onHitEffectsOf);
     }
 
     /** The effects of the CustomMob {@code entity} is, null when it is not one. */
