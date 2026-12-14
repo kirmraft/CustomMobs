@@ -60,8 +60,8 @@ public final class ZoneRules {
       Z3("Zona 3", "Mob T3–T4 · Élite nelle deviazioni", 3, 4),
       Z4("Zona 4", "Alta pericolosità · Mob T4–T5", 4, 5),
       Z5("Zona 5", "Pericolo estremo · Gruppi T1–T5 fino a 5", 1, 5),
-      NETHER("Nether", "Mob T3–T5 · T4 frequenti e scavatori", 3, 5),
-      END("End", "Mob T3–T5 · T4 e T5 élite", 3, 5);
+      NETHER("Zona 6", "Diamante Protezione IV minimo · Mob T3–T5", 3, 5),
+      END("Zona 7", "Netherite Protezione IV minimo · Mob T3–T5", 3, 5);
 
       public final String title;
       public final String subtitle;
