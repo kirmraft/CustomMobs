@@ -490,7 +490,7 @@ public class Special extends CustomMobOption {
                 this.bossBar);
         mobBossBar.setProgress(Math.min(1.0, customMob.getHealth() / customMob
                 .getAttribute(Registry.ATTRIBUTE.get(NamespacedKey.minecraft("max_health")))
-                .getBaseValue()));
+                .getValue()));
         mobBossBar.setVisible(true);
         bossBars.createBossBar(customMob.getUniqueId(), mobBossBar);
     }

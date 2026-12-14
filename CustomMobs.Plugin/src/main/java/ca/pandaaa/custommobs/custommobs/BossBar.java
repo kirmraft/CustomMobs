@@ -35,6 +35,7 @@ public class BossBar {
 
     public void update(UUID entityId, double health, double maxHealth) {
         if(bossBars.containsKey(entityId))
-            bossBars.get(entityId).setProgress(Math.max(0, health / maxHealth));
+            // 14-12: the zone health is a modifier above the base value; out of 0..1 Bukkit throws on every hit (lab: piglin_t5).
+            bossBars.get(entityId).setProgress(Math.min(1, Math.max(0, health / maxHealth)));
     }
 }

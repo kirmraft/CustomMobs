@@ -68,7 +68,29 @@ public class Events implements Listener {
         if (entity == null || event.getCause() == EntityDamageEvent.DamageCause.THORNS)
             return;
 
+        // 14-12: a pack of exploding endermites must not wipe itself out with its first blast (lab: 6 endermites, 1 explosion).
+        // Only a blast of the mob itself: fireballs (ghasts, re_delle_ossa) keep hurting their kind.
+        if (event.getCause() == EntityDamageEvent.DamageCause.ENTITY_EXPLOSION && event.getDamager() == entity && !(event.getEntity() instanceof Player)) {
+            String name = entity.getPersistentDataContainer().get(NamespacedKeys.KEY_NAME, PersistentDataType.STRING);
+            if (name != null && name.equals(event.getEntity().getPersistentDataContainer().get(NamespacedKeys.KEY_NAME, PersistentDataType.STRING))) {
+                event.setCancelled(true);
+                return;
+            }
+        }
+
         ZonePilot pilot = CustomMobs.getPlugin().getZonePilot();
+        // 14-12: a ghast fireball hits once (its blast after the impact is the same hit) and is not held back by the
+        // melee interval, else the two extra balls of the T3 volley never did damage (lab: balls cancelled).
+        if (event.getDamager() instanceof org.bukkit.entity.Fireball ball && entity instanceof org.bukkit.entity.Ghast
+                && event.getEntity() instanceof Player victim && pilot.profileOf(entity) != null) {
+            if (!pilot.firstHit(entity, ball, victim)) {
+                event.setCancelled(true);
+                return;
+            }
+            ZoneRules.Profile profile = pilot.profileOf(entity);
+            event.setDamage(profile.minDamage() + (profile.maxDamage() - profile.minDamage()) * RANDOM.nextDouble());
+            return;
+        }
         if (event.getEntity() instanceof Player player && !pilot.allowAttack(entity, player)) {
             event.setCancelled(true);
             return;
@@ -172,7 +194,7 @@ public class Events implements Listener {
 
         double healthAfter = Math.max(0, ((LivingEntity) event.getEntity()).getHealth() - event.getFinalDamage());
         double maxHealth = Objects.requireNonNull(((LivingEntity) event.getEntity())
-                .getAttribute(Registry.ATTRIBUTE.get(NamespacedKey.minecraft("max_health")))).getBaseValue();
+                .getAttribute(Registry.ATTRIBUTE.get(NamespacedKey.minecraft("max_health")))).getValue();
         CustomMobs.getPlugin().getCustomMobsManager().getBossBar().update(event.getEntity().getUniqueId(), healthAfter,
                 maxHealth);
     }
