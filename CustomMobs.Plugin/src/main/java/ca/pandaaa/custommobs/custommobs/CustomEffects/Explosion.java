@@ -47,11 +47,20 @@ public class Explosion extends CustomMobCustomEffect {
         this.explosionStrength = getCustomEffectOption(EXPLOSION_STRENGTH, Integer.class, 5);
         this.damageSelf = getCustomEffectOption(DAMAGE_SELF, Boolean.class, false);
         this.breakBlocks = getCustomEffectOption(BREAK_BLOCKS, Boolean.class, false);
+        // 14-12: on-contact = like a creeper, it goes off when it touches a player and dies with the blast.
+        this.onContact = getCustomEffectOption(ON_CONTACT, Boolean.class, false);
+        if (onContact)
+            this.customEffectType = CustomEffectType.ON_IMPACT;
     }
+
+    private static final String ON_CONTACT = "custom-effects.explosion.on-contact";
+    private final boolean onContact;
 
     public List<Player> triggerCustomEffect(Entity entity) {
         if(triggerCustomEffectCancelled(entity, null, this)) return null;
         entity.getWorld().createExplosion(entity.getLocation().add(0, 0.5, 0), explosionStrength, false, breakBlocks, damageSelf ? null : entity);
+        if (onContact && entity.isValid())
+            entity.remove();
         return new ArrayList<>();
     }
 

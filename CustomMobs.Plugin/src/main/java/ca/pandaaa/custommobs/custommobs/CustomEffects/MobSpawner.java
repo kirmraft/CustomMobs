@@ -52,14 +52,21 @@ public class MobSpawner extends CustomMobCustomEffect {
         spawnedCustomMob = getCustomEffectOption(CUSTOMMOB, CustomMob.class);
         spawnedAmount = getCustomEffectOption(SPAWNED_AMOUNT, Integer.class, 3);
         cooldown = Math.max(0, getCustomEffectOption(SUMMON_COOLDOWN, Integer.class, 0));
+        spawnedAmountMax = Math.max(spawnedAmount, getCustomEffectOption(SPAWNED_AMOUNT_MAX, Integer.class, spawnedAmount));
     }
+
+    /** 14-12: optional upper bound, each summon picks spawned-amount..spawned-amount-max (the swarm is 3-6 endermites). */
+    private static final String SPAWNED_AMOUNT_MAX = "custom-effects.mobspawner.spawned-amount-max";
+    private final int spawnedAmountMax;
 
     public List<Player> triggerCustomEffect(Entity entity) {
         if(spawnedCustomMob == null) return null;
         if(!attesa.pronto(entity.getUniqueId())) return null;
         if(triggerCustomEffectCancelled(entity, null, this)) return null;
         attesa.avvia(entity.getUniqueId(), cooldown);
-        for(int i = 0; i < spawnedAmount; i++) {
+        // The GUI may raise spawned-amount above the max read at load.
+        int amount = spawnedAmount + new Random().nextInt(Math.max(0, spawnedAmountMax - spawnedAmount) + 1);
+        for(int i = 0; i < amount; i++) {
             Random random = new Random();
             double angle = 2 * Math.PI * random.nextDouble();
             double distance = 4 + (6 - 4) * random.nextDouble();
