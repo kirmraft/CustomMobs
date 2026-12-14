@@ -399,6 +399,13 @@ public class CustomMob implements Listener {
         BukkitTask task = new BukkitRunnable() {
             @Override
             public void run() {
+                // 14-12: a removed or unloaded mob keeps its last location: without this its effects went on firing from there (lab: one exploding endermite blew up 16 times).
+                if (!entity.isValid()) {
+                    CustomMobs.getPlugin().getCustomMobsManager().getBossBar().clearBossBarPlayers(entityId);
+                    cancelCustomEffects(entityId);
+                    nextCooldownOccurences.remove(entityId);
+                    return;
+                }
                 List<Entity> nearbyEntities = entity.getNearbyEntities(20D, 20D, 20D);
 
                 nearbyEntities.stream()
@@ -421,7 +428,9 @@ public class CustomMob implements Listener {
                 }
 
                 List<Entity> impactEntities = entity.getNearbyEntities(1D, 1D, 1D);
-                if(impactEntities.stream().anyMatch(e -> e instanceof Player)) {
+                // 14-12: staff in spectator or creative must not set off a contact blast that breaks blocks.
+                if(impactEntities.stream().anyMatch(e -> e instanceof Player p
+                        && (p.getGameMode() == org.bukkit.GameMode.SURVIVAL || p.getGameMode() == org.bukkit.GameMode.ADVENTURE))) {
                     effectsFor(entity).stream()
                             .filter(effect -> CustomEffectType.ON_IMPACT.equals(effect.getCustomEffectType()))
                             .filter(CustomMobCustomEffect::isEnabled)
