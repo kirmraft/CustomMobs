@@ -20,6 +20,16 @@ class ZoneRulesTest {
     }
 
     @Test
+    void endHasOnlyT4AndT5UpToThreeTogetherNeverTwoT5() {
+        assertFalse(ZoneRules.permits(Area.END, List.of(), 3));
+        assertTrue(ZoneRules.permits(Area.END, List.of(4, 4), 4));
+        assertTrue(ZoneRules.permits(Area.END, List.of(4, 4), 5));
+        assertFalse(ZoneRules.permits(Area.END, List.of(4, 4, 4), 4));
+        assertFalse(ZoneRules.permits(Area.END, List.of(5), 5));
+        assertTrue(ZoneRules.permits(Area.END, List.of(5), 4));
+    }
+
+    @Test
     void sideFireballsStartBesideTheMiddleOneEvenStraightDown() {
         for (Vector aim : List.of(new Vector(1, -0.4, 0.3), new Vector(0.001, -3, 0), new Vector(0, -1, 0))) {
             Vector side = ZoneRules.sideways(aim);

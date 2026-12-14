@@ -43,7 +43,9 @@ public final class ZoneRules {
       } else {
          return switch (area) {
             case Z1, Z2, Z4 -> false;
-            case Z3, END -> tier == 3 && nearby.size() == 1 && nearby.getFirst() == 3;
+            case Z3 -> tier == 3 && nearby.size() == 1 && nearby.getFirst() == 3;
+            // Zona 7: up to 3 special mobs together, never two T5.
+            case END -> nearby.size() < 3 && (tier == 4 || !nearby.contains(5));
             case Z5 -> nearby.size() < 4 && (tier < 4 || nearby.stream().noneMatch(t -> t >= 4));
             case NETHER -> tier < 5 && nearby.size() == 1 && nearby.getFirst() < 5;
          };
@@ -61,7 +63,8 @@ public final class ZoneRules {
       Z4("Zona 4", "Alta pericolosità · Mob T4–T5", 4, 5),
       Z5("Zona 5", "Pericolo estremo · Gruppi T1–T5 fino a 5", 1, 5),
       NETHER("Zona 6", "Diamante Protezione IV minimo · Mob T3–T5", 3, 5),
-      END("Zona 7", "Netherite Protezione IV minimo · Mob T3–T5", 3, 5);
+      // 14-12 Mirko: Zona 7 only T4 and T5.
+      END("Zona 7", "Netherite Protezione IV minimo · Mob T4–T5", 4, 5);
 
       public final String title;
       public final String subtitle;

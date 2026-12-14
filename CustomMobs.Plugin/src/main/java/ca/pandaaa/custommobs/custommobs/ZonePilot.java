@@ -84,7 +84,11 @@ public final class ZonePilot implements Listener {
       Map.entry("blaze_t4", "Infection"),
       Map.entry("cubo_magma_t4", "Charge"),
       Map.entry("hoglin_t5", "Trampoline"),
-      Map.entry("enderman_sussurrante", "Infection"),
+      // 14-12 Zona 7 (Mirko): the Sussurrante pulls you in; the Evocatore calls an endermite swarm, the Instabile calls exploding endermites, which blow up on contact.
+      Map.entry("enderman_sussurrante", "GravityPull,Infection"),
+      Map.entry("enderman_evocatore", "MobSpawner"),
+      Map.entry("enderman_evocatore_instabile", "MobSpawner"),
+      Map.entry("endermite_esplosivo", "Explosion"),
       Map.entry("shulker_t5", "Fireball"),
       // 10-12 Nether: annoying, not deadlier. T4/T5 (mini bosses) stay as they were; zombified piglins too, they are neutral.
       Map.entry("piglin_t3", "Infection"),
@@ -103,9 +107,11 @@ public final class ZonePilot implements Listener {
    private final NamespacedKey areaKey;
    private final NamespacedKey packKey;
    private final NamespacedKey healthKey;
+   private final NamespacedKey hitKey;
    private final Map<ZoneRules.Area, Map<Integer, ZoneRules.Profile>> profiles = new EnumMap<>(ZoneRules.Area.class);
    private final Map<ZoneRules.Area, Map<EntityType, List<ZoneRules.Choice>>> roster = new EnumMap<>(ZoneRules.Area.class);
    private final Map<ZoneRules.Area, Map<String, Integer>> tiers = new EnumMap<>(ZoneRules.Area.class);
+   private final Map<ZoneRules.Area, Map<String, Double>> rosterHealth = new EnumMap<>(ZoneRules.Area.class);
    private final Map<Integer, String> escorts = new HashMap<>();
    private ZoneRules.Pack netherPack;
    private final Map<UUID, Long> nextAttack = new HashMap<>();
@@ -122,6 +128,7 @@ public final class ZonePilot implements Listener {
       this.areaKey = new NamespacedKey(plugin, "pilot-area");
       this.packKey = new NamespacedKey(plugin, "pilot-pack");
       this.healthKey = new NamespacedKey(plugin, "pilot-health");
+      this.hitKey = new NamespacedKey(plugin, "pilot-hit");
       this.risorse = cfg.getString("worlds.risorse", "world_askety_risorse");
       this.nether = cfg.getString("worlds.nether", "world_askety_nether");
       this.end = cfg.getString("worlds.end", "world_askety_end");
@@ -148,15 +155,24 @@ public final class ZonePilot implements Listener {
                Map<EntityType, List<ZoneRules.Choice>> choices = new EnumMap<>(EntityType.class);
                Map<String, Integer> ids = new HashMap<>();
 
+               Map<String, Double> healthById = new HashMap<>();
                for (String id : entries.getKeys(false)) {
                   List<?> v = entries.getList(id);
-                  if (v == null || v.size() != 2 || v.stream().anyMatch(n -> !(n instanceof Number))) {
+                  if (v == null || v.size() < 2 || v.size() > 3 || v.stream().anyMatch(n -> !(n instanceof Number))) {
                      throw new IllegalArgumentException("Invalid roster entry " + area + "/" + id);
                   }
 
                   ZoneRules.Choice choice = new ZoneRules.Choice(id, whole(v, 0), number(v, 1));
                   if (!area.allows(choice.tier())) {
                      throw new IllegalArgumentException("Tier outside area for " + area + "/" + id);
+                  }
+                  // Optional third value: this mob's own health, instead of its tier's (strength of the tier, not its health).
+                  if (v.size() == 3) {
+                     double health = number(v, 2);
+                     if (!(health > 0.0) || health > 1024.0) {
+                        throw new IllegalArgumentException("Invalid roster health " + area + "/" + id);
+                     }
+                     healthById.put(id, health);
                   }
 
                   CustomMob mob = plugin.getCustomMobsManager().getCustomMob(id);
@@ -176,6 +192,7 @@ public final class ZonePilot implements Listener {
 
                this.roster.put(area, choices);
                this.tiers.put(area, Map.copyOf(ids));
+               this.rosterHealth.put(area, Map.copyOf(healthById));
             }
 
             for (int i = 1; i <= 4; i++) {
@@ -332,17 +349,22 @@ public final class ZonePilot implements Listener {
          if (profile != null) {
             pdc.set(this.tierKey, PersistentDataType.INTEGER, tier);
             pdc.set(this.areaKey, PersistentDataType.STRING, area.name());
-            this.applyHealth(living, profile, true);
+            this.applyHealth(living, this.maxHealth(area, id, profile), true);
             this.scheduleAttack(entity, profile.initialDelay());
          }
       }
    }
 
-   private void applyHealth(LivingEntity living, ZoneRules.Profile profile, boolean full) {
+   /** The roster's own health for this mob in this area, else its tier's. */
+   private double maxHealth(ZoneRules.Area area, String id, ZoneRules.Profile profile) {
+      return this.rosterHealth.getOrDefault(area, Map.of()).getOrDefault(id, profile.health());
+   }
+
+   private void applyHealth(LivingEntity living, double maxHealth, boolean full) {
       AttributeInstance health = living.getAttribute((Attribute)Registry.ATTRIBUTE.get(NamespacedKey.minecraft("max_health")));
       if (health != null) {
          health.removeModifier(this.healthKey);
-         health.addTransientModifier(new AttributeModifier(this.healthKey, profile.health() - health.getBaseValue(), Operation.ADD_NUMBER));
+         health.addTransientModifier(new AttributeModifier(this.healthKey, maxHealth - health.getBaseValue(), Operation.ADD_NUMBER));
          if (full) {
             living.setHealth(health.getValue());
          }
@@ -355,11 +377,31 @@ public final class ZonePilot implements Listener {
          for (Entity entity : event.getEntities()) {
             if (entity instanceof LivingEntity) {
                LivingEntity living = (LivingEntity)entity;
+               this.retier(entity);
                ZoneRules.Profile profile = this.profileOf(entity);
                if (profile != null) {
-                  this.applyHealth(living, profile, false);
+                  PersistentDataContainer pdc = entity.getPersistentDataContainer();
+                  ZoneRules.Area area = ZoneRules.Area.valueOf(pdc.get(this.areaKey, PersistentDataType.STRING));
+                  String id = pdc.getOrDefault(NamespacedKeys.KEY_NAME, PersistentDataType.STRING, "");
+                  this.applyHealth(living, this.maxHealth(area, id, profile), false);
                }
             }
+         }
+      }
+   }
+
+   /**
+    * A mob saved with a tier its area no longer allows takes its roster tier (14-12: Zona 7 lost T3, and shulkers of End
+    * cities never despawn). Without this it would never target or hit a player again.
+    */
+   private void retier(Entity entity) {
+      PersistentDataContainer pdc = entity.getPersistentDataContainer();
+      String origin = pdc.get(this.areaKey, PersistentDataType.STRING);
+      if (origin != null) {
+         ZoneRules.Area area = ZoneRules.Area.valueOf(origin);
+         Integer tier = this.tiers.get(area).get(pdc.getOrDefault(NamespacedKeys.KEY_NAME, PersistentDataType.STRING, ""));
+         if (!area.allows(this.tier(entity)) && tier != null) {
+            pdc.set(this.tierKey, PersistentDataType.INTEGER, tier);
          }
       }
    }
@@ -401,6 +443,19 @@ public final class ZonePilot implements Listener {
       }
    }
 
+   /** First damage of this fireball on this player (the blast after a direct impact is the same hit), from a valid target. */
+   public boolean firstHit(Entity mob, Entity ball, Player victim) {
+      if (!this.validTarget(mob, victim)) {
+         return false;
+      }
+      PersistentDataContainer pdc = ball.getPersistentDataContainer();
+      if (pdc.has(this.hitKey, PersistentDataType.STRING) && pdc.get(this.hitKey, PersistentDataType.STRING).contains(victim.getUniqueId().toString())) {
+         return false;
+      }
+      pdc.set(this.hitKey, PersistentDataType.STRING, pdc.getOrDefault(this.hitKey, PersistentDataType.STRING, "") + victim.getUniqueId() + ",");
+      return true;
+   }
+
    @EventHandler(
       priority = EventPriority.HIGH,
       ignoreCancelled = true
@@ -435,7 +490,9 @@ public final class ZonePilot implements Listener {
    public boolean keepEffect(Entity mob, String id, String effect) {
       if (this.enabled && this.tier(mob) != 0) {
          ZoneRules.Area current = this.area(mob.getLocation());
-         return current != null && current.allows(this.tier(mob)) && effect.equals(EFFECTS.get(id));
+         String kept = EFFECTS.get(id);
+         // A mob may keep more than one effect: "GravityPull,Infection".
+         return current != null && current.allows(this.tier(mob)) && kept != null && java.util.Arrays.asList(kept.split(",")).contains(effect);
       } else {
          return true;
       }
@@ -494,9 +551,24 @@ public final class ZonePilot implements Listener {
    }
 
    public boolean allowSummon(Entity parent, Location destination) {
-      return this.enabled && this.tier(parent) != 0
-         ? this.area(parent.getLocation()) == ZoneRules.Area.Z5 && this.area(destination) == ZoneRules.Area.Z5 && this.nearby(destination).size() < 4
-         : true;
+      if (!this.enabled || this.tier(parent) == 0) {
+         return true;
+      }
+      ZoneRules.Area from = this.area(parent.getLocation());
+      if (from == ZoneRules.Area.END) {
+         // Summoned endermites have no tier, so nearby() does not see them: cap them by their own origin instead.
+         return this.area(destination) == ZoneRules.Area.END && summonedNear(destination) < END_SUMMON_CAP;
+      }
+      return from == ZoneRules.Area.Z5 && this.area(destination) == ZoneRules.Area.Z5 && this.nearby(destination).size() < 4;
+   }
+
+   static final int END_SUMMON_CAP = 8;
+
+   private long summonedNear(Location at) {
+      return at.getWorld().getNearbyEntities(at, 24.0, 12.0, 24.0).stream()
+         .filter(e -> e.isValid() && !e.isDead())
+         .filter(e -> CustomMob.ORIGIN_EFFECT.equals(e.getPersistentDataContainer().get(NamespacedKeys.KEY_ORIGIN, PersistentDataType.STRING)))
+         .count();
    }
 
    public String telemetry(Entity entity) {
