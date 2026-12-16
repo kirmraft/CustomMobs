@@ -88,16 +88,18 @@ public class Events implements Listener {
                 return;
             }
             ZoneRules.Profile profile = pilot.profileOf(entity);
-            event.setDamage(profile.minDamage() + (profile.maxDamage() - profile.minDamage()) * RANDOM.nextDouble());
+            event.setDamage(pilot.pierced(profile.minDamage() + (profile.maxDamage() - profile.minDamage()) * RANDOM.nextDouble(), victim, event.getDamageSource()));
             return;
         }
-        if (event.getEntity() instanceof Player player && !pilot.allowAttack(entity, player)) {
+        if (event.getEntity() instanceof Player player && !pilot.allowAttack(entity, player, event.getDamager())) {
             event.setCancelled(true);
             return;
         }
         ZoneRules.Profile profile = pilot.profileOf(entity);
         if (profile != null) {
-            event.setDamage(profile.minDamage() + (profile.maxDamage() - profile.minDamage()) * RANDOM.nextDouble());
+            double damage = profile.minDamage() + (profile.maxDamage() - profile.minDamage()) * RANDOM.nextDouble();
+            event.setDamage(event.getEntity() instanceof Player hit
+                    ? pilot.zoneHit(entity, hit, event, profile, damage) : damage);
             return;
         }
 

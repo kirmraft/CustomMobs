@@ -16,8 +16,13 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 
 public class WorldGuard {
-    /** A mob (Miner) is a non-member of every region: never a player, never anyone's stand-in. */
-    private static final RegionAssociable MOB = Associables.constant(Association.NON_MEMBER);
+    /**
+     * A mob (Miner) is a non-member of every region: never a player, never anyone's stand-in. In a holder: loaded only
+     * when WorldGuard is there (17-12, the lab without it threw NoClassDefFoundError on the first dig).
+     */
+    private static final class Mob {
+        static final RegionAssociable MOB = Associables.constant(Association.NON_MEMBER);
+    }
 
     /** The world's vanilla mob_griefing gamerule; replaced in tests (GameRules needs a server). */
     static Predicate<World> mobGriefing = world -> Boolean.TRUE.equals(world.getGameRuleValue(GameRules.MOB_GRIEFING));
@@ -40,7 +45,7 @@ public class WorldGuard {
      * with null threw an NPE on every dig.
      */
     static boolean mobMayBreak(ApplicableRegionSet regions) {
-        return StateFlag.test(StateFlag.denyToNone(regions.queryState(MOB, Flags.BUILD)),
-                regions.queryState(MOB, Flags.BLOCK_BREAK));
+        return StateFlag.test(StateFlag.denyToNone(regions.queryState(Mob.MOB, Flags.BUILD)),
+                regions.queryState(Mob.MOB, Flags.BLOCK_BREAK));
     }
 }

@@ -90,6 +90,8 @@ public final class ZonePilot implements Listener {
       Map.entry("enderman_evocatore_instabile", "MobSpawner"),
       Map.entry("endermite_esplosivo", "Explosion"),
       Map.entry("shulker_t5", "Fireball"),
+      // 16-12 night (Mirko): the Divoratore digs towards the player, nothing else changes.
+      Map.entry("enderman_divoratore", "Miner"),
       // 10-12 Nether: annoying, not deadlier. T4/T5 (mini bosses) stay as they were; zombified piglins too, they are neutral.
       Map.entry("piglin_t3", "Infection"),
       Map.entry("piglin_bruto_t3", "Infection"),
@@ -100,6 +102,9 @@ public final class ZonePilot implements Listener {
    private final CustomMobs plugin;
    private final boolean enabled;
    private final boolean ownsNaturalSpawns;
+   private final double pierce;
+   private final double dragonHit;
+   private final double dragonCloud;
    private final String risorse;
    private final String nether;
    private final String end;
@@ -124,6 +129,16 @@ public final class ZonePilot implements Listener {
       this.plugin = plugin;
       this.enabled = cfg.getBoolean("enabled");
       this.ownsNaturalSpawns = this.enabled || invalid;
+      this.pierce = cfg.getDouble("protection-pierce", 0.0);
+      if (!(this.pierce >= 0.0 && this.pierce <= 1.0)) {
+         throw new IllegalArgumentException("protection-pierce must be between 0 and 1");
+      }
+      // 16-12 (Mirko): the End dragon, same health, harder hits. Never softer than vanilla, so at least 1.
+      this.dragonHit = cfg.getDouble("dragon.hit", 1.0);
+      this.dragonCloud = cfg.getDouble("dragon.cloud", 1.0);
+      if (!(this.dragonHit >= 1.0 && this.dragonCloud >= 1.0)) {
+         throw new IllegalArgumentException("dragon.hit and dragon.cloud must be at least 1");
+      }
       this.tierKey = new NamespacedKey(plugin, "pilot-tier");
       this.areaKey = new NamespacedKey(plugin, "pilot-area");
       this.packKey = new NamespacedKey(plugin, "pilot-pack");
@@ -336,6 +351,107 @@ public final class ZonePilot implements Listener {
       return (Integer)entity.getPersistentDataContainer().getOrDefault(this.tierKey, PersistentDataType.INTEGER, 0);
    }
 
+   /**
+    * 15-12 (Mirko): the zone mob's hit on {@code victim}, raised so that the share protection-pierce of it passes the
+    * victim's Protection. A raised shield takes the hit as it is, so shields do not wear faster.
+    */
+   public double pierced(double damage, Player victim, DamageSource source) {
+      if (this.pierce <= 0.0 || victim.isBlocking()) {
+         return damage;
+      }
+
+      return ZoneRules.piercing(damage, attribute(victim, "armor"), attribute(victim, "armor_toughness"), protection(victim, source.getDamageType()), this.pierce);
+   }
+
+   /**
+    * Attack a vanilla mob of the type adds at spawn to its type default: the weapon (golden axe, stone sword, golden
+    * sword) and, for the wither skeleton, its base raised from 2 to 4 (lab 15-12: vanilla 12 a hit on hard, floor was 9).
+    */
+   private static final Map<EntityType, Double> VANILLA_WEAPON = Map.of(
+      EntityType.PIGLIN_BRUTE, 6.0, EntityType.WITHER_SKELETON, 6.0, EntityType.ZOMBIFIED_PIGLIN, 3.0, EntityType.PIGLIN, 3.0);
+
+   /** 16-12 lab: vanilla melee lands a hit every 21-24 ticks (median 23) on a player standing still. */
+   private static final double SWING_TICKS = 23.0;
+
+   /**
+    * 16-12 (Mirko, A): ticks between the hits of a mob the interval does not hold back, 0 for the others. A magma cube
+    * touches in bursts and jumps off (over a cell once every 17 ticks, median of 20 cells, magma-ritmo*.txt): held back it
+    * lost most of its touches (final run 16-12). A skeleton's arrows land every 40 ticks on hard (lab 16-12, vanilla and
+    * zone alike: 20 to draw the bow, 20 to wait), so an interval up to 40 keeps the whole hit.
+    */
+   private static double ownTicks(Entity mob, Entity damager) {
+      if (mob instanceof org.bukkit.entity.MagmaCube && damager == mob) {
+         return 17.0;
+      }
+      if (mob.getType() == EntityType.SKELETON && damager instanceof org.bukkit.entity.AbstractArrow) {
+         // shortcut: 60 below hard is the vanilla 40-tick wait plus the draw, not measured; measure it if a world leaves hard.
+         return mob.getWorld().getDifficulty() == org.bukkit.Difficulty.HARD ? 40.0 : 60.0;
+      }
+      return 0.0;
+   }
+
+   /**
+    * 15-12 (Mirko): a zone mob never attacks softer than the vanilla mob of its type, neither a hit nor over time. When its
+    * own hit, once every interval, lands less than the vanilla hits in the same time, it fights like the vanilla mob: the
+    * vanilla hit, and no zone interval (the next hit comes at the vanilla rhythm). Else its own hit, at least the vanilla one.
+    * A shot starts from the damage vanilla gave it; a melee hit from the type's default attack plus the weapon it spawns
+    * with, scaled by difficulty like vanilla.
+    */
+   public double zoneHit(Entity mob, Player victim, EntityDamageByEntityEvent event, ZoneRules.Profile profile, double damage) {
+      double vanilla = 0.0;
+      if (event.getDamager() != mob) {
+         vanilla = event.getDamage();
+      } else if (mob instanceof org.bukkit.entity.MagmaCube cube) {
+         // A vanilla magma cube hits by its size (size + 2), not by the type default; the zone cube matches the biggest natural
+         // one, size 4 (lab 15-12: 2,61 hearts on iron; a size-3 zone cube matched to its own size hit 2,06).
+         vanilla = ZoneRules.byDifficulty(Math.max(cube.getSize(), 4) + 2.0, mob.getWorld().getDifficulty());
+      } else {
+         AttributeInstance attack = mob.getType().hasDefaultAttributes()
+            ? mob.getType().getDefaultAttributes().getAttribute((Attribute)Registry.ATTRIBUTE.get(NamespacedKey.minecraft("attack_damage"))) : null;
+         if (attack != null) {
+            vanilla = ZoneRules.byDifficulty(attack.getBaseValue() + VANILLA_WEAPON.getOrDefault(mob.getType(), 0.0), mob.getWorld().getDifficulty());
+         }
+      }
+      double own = ownTicks(mob, event.getDamager());
+      if (own > 0.0) {
+         // 16-12 (Mirko, A): every hit lands, each the share own / interval of the profile hit, never under the vanilla hit.
+         return Math.max(ZoneRules.shareHit(this.pierced(damage, victim, event.getDamageSource()), own / profile.interval(),
+            attribute(victim, "armor"), attribute(victim, "armor_toughness")), vanilla);
+      }
+      double typical = this.pierced((profile.minDamage() + profile.maxDamage()) / 2.0, victim, event.getDamageSource());
+      if (ZoneRules.vanillaRhythm(typical, vanilla, profile.interval(), SWING_TICKS, attribute(victim, "armor"), attribute(victim, "armor_toughness"))) {
+         this.nextAttack.remove(mob.getUniqueId());
+         return vanilla;
+      }
+      return Math.max(this.pierced(damage, victim, event.getDamageSource()), vanilla);
+   }
+
+   private static double attribute(LivingEntity living, String key) {
+      AttributeInstance value = living.getAttribute((Attribute)Registry.ATTRIBUTE.get(NamespacedKey.minecraft(key)));
+      return value == null ? 0.0 : value.getValue();
+   }
+
+   /** Vanilla protection points against this damage type: 1 a level of Protection, 2 a level of the matching special one. */
+   static int protection(Player victim, DamageType type) {
+      int points = 0;
+      for (org.bukkit.inventory.ItemStack piece : victim.getInventory().getArmorContents()) {
+         if (piece == null) {
+            continue;
+         }
+         points += piece.getEnchantmentLevel(org.bukkit.enchantments.Enchantment.PROTECTION);
+         if (org.bukkit.tag.DamageTypeTags.IS_PROJECTILE.isTagged(type)) {
+            points += 2 * piece.getEnchantmentLevel(org.bukkit.enchantments.Enchantment.PROJECTILE_PROTECTION);
+         }
+         if (org.bukkit.tag.DamageTypeTags.IS_EXPLOSION.isTagged(type)) {
+            points += 2 * piece.getEnchantmentLevel(org.bukkit.enchantments.Enchantment.BLAST_PROTECTION);
+         }
+         if (org.bukkit.tag.DamageTypeTags.IS_FIRE.isTagged(type)) {
+            points += 2 * piece.getEnchantmentLevel(org.bukkit.enchantments.Enchantment.FIRE_PROTECTION);
+         }
+      }
+      return points;
+   }
+
    public void decorate(Entity entity, String id) {
       ZoneRules.Area area = this.area(entity.getLocation());
       if (area != null && entity instanceof LivingEntity living) {
@@ -367,6 +483,9 @@ public final class ZonePilot implements Listener {
          health.addTransientModifier(new AttributeModifier(this.healthKey, maxHealth - health.getBaseValue(), Operation.ADD_NUMBER));
          if (full) {
             living.setHealth(health.getValue());
+         } else {
+            // A mob saved with the old, higher health keeps it on load unless trimmed to the new max (review 15-12).
+            living.setHealth(Math.min(living.getHealth(), health.getValue()));
          }
       }
    }
@@ -424,7 +543,7 @@ public final class ZonePilot implements Listener {
       this.nextAttack.put(mob.getUniqueId(), now + (long)ticks * 50000000L);
    }
 
-   public boolean allowAttack(Entity mob, Player victim) {
+   public boolean allowAttack(Entity mob, Player victim, Entity damager) {
       int tier = this.enabled ? this.tier(mob) : 0;
       if (tier == 0) {
          return true;
@@ -432,7 +551,7 @@ public final class ZonePilot implements Listener {
          return false;
       } else {
          ZoneRules.Profile profile = this.profileOf(mob);
-         if (profile == null) {
+         if (profile == null || ownTicks(mob, damager) > 0.0) {
             return true;
          } else if (System.nanoTime() < this.nextAttack.getOrDefault(mob.getUniqueId(), Long.MIN_VALUE)) {
             return false;
@@ -644,6 +763,27 @@ public final class ZonePilot implements Listener {
          extra.setYield(fireball.getYield());
          extra.setIsIncendiary(fireball.isIncendiary());
          extra.setShooter(ghast);
+      }
+   }
+
+   /**
+    * 16-12 (Mirko: "l'End dragon deve essere stronzo"): in the End zone world the dragon's bite and wings hit dragon.hit
+    * times the vanilla hit, then the protection-pierce share like a zone mob; its breath and fireball clouds dragon.cloud
+    * times, Protection as vanilla (with the pierce 3 s in the breath would kill through netherite Protection IV).
+    */
+   @EventHandler(
+      priority = EventPriority.HIGH,
+      ignoreCancelled = true
+   )
+   public void dragon(EntityDamageByEntityEvent event) {
+      if (!this.enabled || !(event.getEntity() instanceof Player victim) || !victim.getWorld().getName().equals(this.end)) {
+         return;
+      }
+      Entity by = event.getDamager() instanceof org.bukkit.entity.ComplexEntityPart part ? part.getParent() : event.getDamager();
+      if (by instanceof org.bukkit.entity.EnderDragon) {
+         event.setDamage(this.pierced(event.getDamage() * this.dragonHit, victim, event.getDamageSource()));
+      } else if (by instanceof org.bukkit.entity.AreaEffectCloud cloud && cloud.getSource() instanceof org.bukkit.entity.EnderDragon) {
+         event.setDamage(event.getDamage() * this.dragonCloud);
       }
    }
 

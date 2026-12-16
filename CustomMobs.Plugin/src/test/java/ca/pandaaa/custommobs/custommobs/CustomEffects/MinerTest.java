@@ -42,6 +42,13 @@ class MinerTest {
     private final java.util.function.Predicate<Block> originalMayBreak = Miner.mayBreak;
     private final java.util.function.Predicate<Block> originalHoldsData = Miner.holdsData;
     private final java.util.function.BiPredicate<org.bukkit.entity.Mob, Block> originalOthersAllow = Miner.othersAllow;
+    private final java.util.function.ToLongFunction<Block> originalDigTime = Miner.digTime;
+    private final Miner.Crack originalCrack = Miner.crack;
+    /** Dig time by material; anything else 2 s. */
+    private final Map<Material, Long> digMs = new HashMap<>();
+    /** Crack updates as "x,y,z=progress". */
+    private final List<String> cracks = new ArrayList<>();
+    private final java.util.UUID mobId = java.util.UUID.randomUUID();
     private final List<String> asked = new ArrayList<>();
     private final List<Player> nearby = new ArrayList<>();
     private final Set<Player> vetoed = new HashSet<>();
@@ -60,6 +67,7 @@ class MinerTest {
                 case "getLocation" -> new Location(world, mobX, mobY, 0.5);
                 case "getEyeLocation" -> new Location(world, mobX, 65.74, 0.5);
                 case "getTarget" -> target;
+                case "getUniqueId" -> mobId;
                 case "setTarget" -> {
                     target = (LivingEntity) a[0]; // Paper: no EntityTargetEvent from Mob#setTarget
                     yield null;
@@ -83,6 +91,8 @@ class MinerTest {
             asked.add(block.toString());
             return m == mob;
         };
+        Miner.digTime = block -> digMs.getOrDefault(block.getType(), 2000L);
+        Miner.crack = (m, block, progress) -> cracks.add(block + "=" + progress);
     }
 
     @AfterEach
@@ -93,6 +103,8 @@ class MinerTest {
         Miner.mayBreak = originalMayBreak;
         Miner.holdsData = originalHoldsData;
         Miner.othersAllow = originalOthersAllow;
+        Miner.digTime = originalDigTime;
+        Miner.crack = originalCrack;
         TargetPolicies.set(null);
     }
 
@@ -159,11 +171,11 @@ class MinerTest {
         return new Miner(new CustomMobConfiguration(new YamlConfiguration(), new File("t.yml")));
     }
 
-    /** Triggers the effect {@code times} times, letting the dig cooldown elapse between them. */
+    /** Runs the effect every 0.5 s (the real effect task) for {@code times} x 2 s, both ends included. */
     private void trigger(Miner miner, int times) {
-        for (int i = 0; i < times; i++) {
+        for (int i = 0; i <= times * 4; i++) {
             miner.triggerCustomEffect(mob);
-            now += Miner.DIG_INTERVAL_MS;
+            now += 500;
         }
     }
 
@@ -190,8 +202,11 @@ class MinerTest {
     void allowedPlayerIsTargetedAndDugTowards() {
         Player p = player("p", 3.5);
         wall(Material.STONE, 1);
-        assertNull(miner().triggerCustomEffect(mob));
+        Miner miner = miner();
+        assertNull(miner.triggerCustomEffect(mob));
         assertSame(p, target);
+        now += 2000;
+        miner.triggerCustomEffect(mob);
         assertEquals(1, broken.size());
     }
 
@@ -218,15 +233,94 @@ class MinerTest {
     }
 
     @Test
-    void oneBlockPerCooldown() {
+    void aBlockBreaksOnlyWhenItsDigTimeHasPassed() {
         player("p", 4.5);
         wall(Material.STONE, 1, 2);
         Miner miner = miner();
         miner.triggerCustomEffect(mob);
         miner.triggerCustomEffect(mob);
-        now += Miner.DIG_INTERVAL_MS - 1;
+        now += 1999;
+        miner.triggerCustomEffect(mob);
+        assertTrue(broken.isEmpty());
+        now += 1;
         miner.triggerCustomEffect(mob);
         assertEquals(1, broken.size());
+    }
+
+    @Test
+    void digTimeIsAPlayersWithADiamondPickaxeNeverUnderTwoSeconds() {
+        assertEquals(9400, Miner.digMillis(50f, 8f, true), "obsidian: 188 ticks");
+        assertEquals(5650, Miner.digMillis(30f, 8f, true), "ancient debris: 113 ticks");
+        assertEquals(2000, Miner.digMillis(3f, 8f, true), "end stone 0.6 s, raised to 2 s");
+        assertEquals(3000, Miner.digMillis(2f, 1f, true), "planks with a pickaxe (wrong tool, still drops)");
+        assertEquals(2000, Miner.digMillis(0f, 1f, true), "instant blocks: 2 s too");
+        assertEquals(-1, Miner.digMillis(-1f, 1f, false), "bedrock, barrier: never");
+        assertEquals(15000, Miner.digMillis(3f, 1f, false), "a block the pickaxe cannot harvest: x100 instead of x30");
+    }
+
+    @Test
+    void obsidianHoldsLongerThanStone() {
+        player("p", 4.5);
+        digMs.put(Material.OBSIDIAN, 9400L);
+        wall(Material.OBSIDIAN, 1);
+        Miner miner = miner();
+        trigger(miner, 4); // 8 s
+        assertTrue(broken.isEmpty(), "obsidian still standing after 8 s");
+        trigger(miner, 1);
+        assertTrue(broken.contains(key(1, 65, 0)) || broken.contains(key(1, 64, 0)), "broken after 9.4 s");
+    }
+
+    @Test
+    void theCrackGrowsWhileDiggingAndGoesWhenTheMobGivesUp() {
+        Player p = player("p", 4.5);
+        wall(Material.STONE, 1);
+        Miner miner = miner();
+        for (int i = 0; i < 3; i++) {
+            miner.triggerCustomEffect(mob);
+            now += 500;
+        }
+        assertEquals(List.of("1,65,0=0.0", "1,65,0=0.25", "1,65,0=0.5"), cracks);
+        nearby.remove(p); // the player left: no target
+        for (int i = 0; i < 12; i++) {
+            miner.triggerCustomEffect(mob);
+            now += 500;
+        }
+        assertEquals("1,65,0=0.0", cracks.get(cracks.size() - 1), "crack cleared after the idle time");
+        assertTrue(broken.isEmpty());
+    }
+
+    @Test
+    void aShortHopOutOfReachKeepsTheProgress() {
+        player("p", 4.5);
+        digMs.put(Material.OBSIDIAN, 9400L);
+        wall(Material.OBSIDIAN, 1);
+        Miner miner = miner();
+        trigger(miner, 2); // 4 s of digging
+        mobX = -10.5; // teleported away (enderman), the wall out of reach
+        trigger(miner, 1);
+        mobX = 0.5; // back
+        for (int i = 0; i < 6; i++) {
+            miner.triggerCustomEffect(mob);
+            now += 500;
+        }
+        assertFalse(broken.isEmpty(), "9.4 s from the start, not from the return");
+    }
+
+    @Test
+    void anotherBlockInTheWayStartsAgainAndClearsTheOldCrack() {
+        Player far = player("far", 4.5);
+        wall(Material.STONE, 1);
+        Miner miner = miner();
+        miner.triggerCustomEffect(mob);
+        now += 1500;
+        miner.triggerCustomEffect(mob);
+        solid.clear();
+        solid.put(key(2, 65, 0), Material.STONE); // the head block moved one further
+        now += 500;
+        miner.triggerCustomEffect(mob);
+        assertTrue(broken.isEmpty(), "the new block has its own 2 s");
+        assertTrue(cracks.contains("1,65,0=0.0"), "old crack cleared");
+        assertSame(far, target);
     }
 
     @Test
